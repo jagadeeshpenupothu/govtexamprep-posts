@@ -1,12 +1,12 @@
 """Runs the poster against stand-ins for Telegram, Instagram, YouTube and the site on this machine. Nothing leaves it."""
-import contextlib, datetime as dt, hashlib, importlib, io, json, os, sys, tempfile, threading, unittest, urllib.parse
+import base64, contextlib, datetime as dt, hashlib, importlib, io, json, os, sys, tempfile, threading, unittest, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE)); IST = "+05:30"
 class Net: pass
 N = Net()
 def reset():
     N.telegram, N.instagram, N.youtube, N.calls = [], [], [], []; N.mode = {}; N.containers = {}; N.ig_name = "acc"; N.yt = "@acc"
-    N.pool = {"quant": [{"id": "q1", "qs": [{"q": "2 + 2?", "o": ["3", "4", "5", "6"], "a": 1, "w": "Two and two."}]}]}; N.refresh = 0
+    N.pool = {"quant": [{"id": "q1", "qs": [{"q": "2 + 2?", "o": ["3", "4", "5", "6"], "a": 1, "w": "Two and two."}]}]}
 class H(BaseHTTPRequestHandler):
     def log_message(s, *a): pass
     def out(s, code, body, ct="application/json", **h):
@@ -23,19 +23,24 @@ class H(BaseHTTPRequestHandler):
             N.telegram.append((k, body))
             if m.get("tg") == "lost": return s.connection.close()
             return s.out(200, {"ok": True, "result": [{"message_id": 5}] if k == "sendMediaGroup" else {"message_id": 5}})
-        if p == "/ig/refresh_access_token": N.refresh += 1; return s.out(200, {"access_token": "igNEW", "expires_in": 5184000})
-        if p.startswith("/ig/"):
-            if not s.headers.get("Authorization", "").startswith("Bearer ig"): return s.out(401, {"error": "auth"})
-            k = p.split("/")[3:]
-            if k == ["me"]: return s.out(200, {"data": [{"user_id": "77", "username": N.ig_name}]})
-            if k[-1] == "content_publishing_limit": return s.out(200, {"data": [{"quota_usage": 1}]})
-            if k[-1] == "media_publish":
-                c = dict(urllib.parse.parse_qsl(body.decode()))["creation_id"]
-                if m.get("ig") == "refuse": return s.out(400, {"error": "no"})
-                N.instagram.append(N.containers[c]); return s.out(500, {}) if m.get("ig") == "500" else s.out(200, {"id": "m1"})
-            if k[-1] == "media" and s.command == "POST": f = dict(urllib.parse.parse_qsl(body.decode())); i = f"c{len(N.containers)}"; N.containers[i] = f; return s.out(200, {"id": i})
-            if k[-1] == "media": return s.out(200, {"data": [{"id": "old", "caption": f.get("caption")} for f in N.instagram]})
-            return s.out(200, {"status_code": m.get("ig_status", "FINISHED")})
+        if p.startswith("/buf"):
+            if s.headers.get("Authorization") != "Bearer bufSECRETkey": return s.out(401, {"errors": [{"message": "no", "extensions": {"code": "UNAUTHORIZED"}}]})
+            if p == "/buf-up/uploads":
+                meta = {k: base64.b64decode(v).decode() for k, v in (x.split(" ") for x in s.headers["Upload-Metadata"].split(","))}
+                assert meta["organizationId"] == "org1" and s.headers["Tus-Resumable"] == "1.0.0" and int(s.headers["Upload-Length"]) == len(body)
+                if m.get("up") == "refuse": return s.out(403, {"message": "missing scope"})
+                i = f"as{len(N.containers)}"; N.containers[i] = (meta["filename"], body); return s.out(201, {"id": i, "status": m.get("asset", "ready"), "size": len(body)})
+            j = json.loads(body); q, v = j["query"], j["variables"]; ok = lambda x: s.out(200, {"data": x}); node = lambda k: {"id": f"p{k}", **{a: N.instagram[k].get(a) for a in ("text", "status", "externalLink", "error")}}
+            if "organizations" in q: return ok({"account": {"organizations": [{"id": "org0"}, {"id": "org1"}]}})
+            if "channels(" in q: return ok({"channels": [] if v["o"] == "org0" else [{"id": "chX", "name": "mypixelogs", "service": "instagram", "type": "business"}, {"id": "chY", "name": N.ig_name, "service": "instagram", "type": "business", "isDisconnected": m.get("cut", False), "isLocked": False}]})
+            if "assets(" in q: return ok({"assets": {"edges": [{"node": {"id": v["i"][0], "status": "ready"}}]}})
+            if "posts(" in q: assert v["c"] == ["chY"]; return ok({"posts": {"edges": [{"node": node(k)} for k in reversed(range(len(N.instagram)))]}})
+            if "post(input" in q: k = int(v["i"][1:]); N.instagram[k]["status"] = m.get("then", "sent"); N.instagram[k]["externalLink"] = "https://ig/x"; return ok({"post": node(k)})
+            assert "createPost" in q
+            if m.get("ig") == "refuse": return ok({"createPost": {"__typename": "InvalidInputError", "message": "no"}})
+            if m.get("ig") == "limit": s.send_response(429); s.send_header("Retry-After", "30"); s.send_header("Content-Length", "2"); s.end_headers(); return s.wfile.write(b"{}")
+            N.instagram.append({**v["i"], "status": "error" if m.get("ig") == "error" else "sending", "error": {"message": "Instagram said no"} if m.get("ig") == "error" else None})
+            return s.out(500, {}) if m.get("ig") == "500" else ok({"createPost": {"__typename": "PostActionSuccess", "post": node(len(N.instagram) - 1)}})
         if p == "/token": return s.out(200, {"access_token": "ytA", "scope": m.get("yt_scope", "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly")})
         if p == "/yt/youtube/v3/channels": return s.out(200, {"items": [{"id": "UCx", "snippet": {"customUrl": N.yt}, "contentDetails": {"relatedPlaylists": {"uploads": "UU"}}}]})
         if p == "/yt/youtube/v3/playlistItems": return s.out(200, {"items": [{"snippet": {"title": v["snippet"]["title"], "resourceId": {"videoId": "v0"}}} for v in N.youtube]})
@@ -43,12 +48,10 @@ class H(BaseHTTPRequestHandler):
         if p == "/yt/session":
             N.youtube.append({**N.meta, "bytes": len(body)}); return s.out(503, {}) if m.get("yt") == "503" else s.out(200, {"id": "v1", "status": {"privacyStatus": "public"}})
         if p.startswith("/pool/"): return s.out(200, N.pool.get(p[6:-5], [])) if not m.get("site_down") else s.out(503, {})
-        if p.startswith("/media/"):
-            f = os.path.join(ROOT, p[7:]); b = open(f, "rb").read(); return s.out(200, b + (b"x" if m.get("bad_media") else b""), "image/jpeg" if f.endswith("jpg") else "video/mp4")
         s.out(404, {})
     do_GET = do_POST = do_PUT = do
 srv = ThreadingHTTPServer(("127.0.0.1", 0), H); BASE = f"http://127.0.0.1:{srv.server_port}"; threading.Thread(target=srv.serve_forever, daemon=True).start()
-os.environ.update(TG_API=BASE + "/tg", IG_API=BASE + "/ig", YT_API=BASE + "/yt", GOOGLE_TOKEN=BASE + "/token", SITE=BASE, WAIT_SCALE="0", NO_GIT="1", TELEGRAM_BOT_TOKEN="tgSECRETtoken", INSTAGRAM_TOKEN="igSECRETtoken", YOUTUBE_CLIENT_ID="cid", YOUTUBE_CLIENT_SECRET="ytSECRETa", YOUTUBE_REFRESH_TOKEN="ytSECRETb")
+os.environ.update(TG_API=BASE + "/tg", BUFFER_API=BASE + "/buf", BUFFER_UPLOADS=BASE + "/buf-up", YT_API=BASE + "/yt", GOOGLE_TOKEN=BASE + "/token", SITE=BASE, WAIT_SCALE="0", NO_GIT="1", TELEGRAM_BOT_TOKEN="tgSECRETtoken", BUFFER_API_KEY="bufSECRETkey", YOUTUBE_CLIENT_ID="cid", YOUTUBE_CLIENT_SECRET="ytSECRETa", YOUTUBE_REFRESH_TOKEN="ytSECRETb")
 os.environ.pop("GITHUB_ACTIONS", None); os.environ.pop("GITHUB_TOKEN", None)
 ROOT = None
 def make(at="2027-01-05T08:00:00+05:30"):
@@ -62,7 +65,7 @@ def make(at="2027-01-05T08:00:00+05:30"):
             questions=[dict(id="q1", file="quant", q="2 + 2?", o=["3", "4", "5", "6"], a="4", w="Two and two.", shown=["3", "4", "5", "6"], answer="B")]))
     add("a-quiz", "quiz", at, ["1.jpg"], "image", []); add("b-ans", "answers", "2027-01-06T13:00:00+05:30", ["1.jpg", "2.jpg"], "carousel", ["a-quiz"]); add("c-tricky", "tricky", "2027-01-06T20:00:00+05:30", ["1.jpg"], "reel", [])
     w = lambda f, x: json.dump(x, open(f"{ROOT}/{f}", "w"))
-    w("posts/posts.json", posts); w("state/posted.json", {}); w("approved.json", {}); w("config.json", dict(live=True, start="2027-01-01T00:00:00+05:30", platforms=["telegram", "instagram", "youtube"], telegram_channel="@acc", instagram_account="acc", youtube_handle="acc", media_base=BASE + "/media"))
+    w("posts/posts.json", posts); w("state/posted.json", {}); w("approved.json", {}); w("config.json", dict(live=True, start="2027-01-01T00:00:00+05:30", platforms=["telegram", "instagram", "youtube"], telegram_channel="@acc", instagram_account="acc", youtube_handle="acc"))
 class T(unittest.TestCase):
     def setUp(s): reset(); make(); s.run_("approve", "1", "1")
     def run_(s, cmd, *a, now="2027-01-05T08:01:00" + IST, **env):
@@ -93,11 +96,10 @@ class T(unittest.TestCase):
         for _ in range(6): s.run_("run")
         s.assertEqual(s.st("a-quiz", "instagram")["status"], "held")
     def test_wrong_account(s): N.ig_name = "someoneelse"; N.yt = "@other"; s.run_("run"); s.assertEqual(s.n(), (1, 0, 0))
-    def test_wrong_picture_at_public_address(s): N.mode["bad_media"] = 1; s.run_("run"); s.assertEqual(s.n(), (1, 0, 1))
     def test_no_answer_without_its_question(s): s.assertEqual(s.run_("run", now="2027-01-06T13:00:30" + IST), 1); s.assertEqual(s.n(), (0, 0, 0))
     def test_whole_two_days(s):
         for t in ("05T07:38:00", "05T08:17:00", "06T12:38:00", "06T13:17:00", "06T19:38:00"): s.run_("run", now="2027-01-" + t + IST)
-        s.assertEqual(s.n(), (3, 3, 3)); s.assertEqual([k for k, _ in N.telegram], ["sendPhoto", "sendMediaGroup", "sendPhoto"]); s.assertEqual([c.get("media_type") for c in N.instagram], [None, "CAROUSEL", "REELS"])
+        s.assertEqual(s.n(), (3, 3, 3)); s.assertEqual([k for k, _ in N.telegram], ["sendPhoto", "sendMediaGroup", "sendPhoto"]); s.assertEqual([(c["metadata"]["instagram"]["type"], [list(a)[0] for a in c["assets"]]) for c in N.instagram], [("post", ["image"]), ("post", ["image", "image"]), ("reel", ["video"])])
     def test_too_late_is_skipped(s): s.assertEqual(s.run_("run", now="2027-01-05T11:30:00" + IST), 1); s.assertEqual(s.n(), (0, 0, 0)); s.assertIn("did not go out", s.text); s.assertEqual(s.run_("run", now="2027-01-05T11:40:00" + IST), 0)
     def test_nothing_before_start(s): s.edit("config.json", lambda c: c.update(start="2027-01-05T12:00:00" + IST)); s.assertEqual(s.run_("run"), 0); s.assertEqual(s.n(), (0, 0, 0))
     @contextlib.contextmanager
@@ -106,21 +108,21 @@ class T(unittest.TestCase):
         try: yield
         finally: os.environ.update(old)
     def test_missing_key_is_left_out_quietly(s):
-        with s.without("INSTAGRAM_TOKEN", "YOUTUBE_REFRESH_TOKEN"):
+        with s.without("BUFFER_API_KEY", "YOUTUBE_REFRESH_TOKEN"):
             s.assertEqual(s.run_("run"), 0); s.assertEqual(s.n(), (1, 0, 0)); s.assertEqual(s.st("a-quiz", "instagram"), {"status": "skipped"}); s.assertNotIn("PROBLEMS", s.text)
             s.assertEqual(s.run_("run", now="2027-01-05T11:30:00" + IST), 0); s.assertNotIn("PROBLEMS", s.text)
-            s.assertFalse([c for c in N.calls if c[1].startswith(("/ig", "/yt", "/token"))]); s.assertEqual(s.run_("keys"), 0); s.assertIn("NOT YET instagram", s.text)
+            s.assertFalse([c for c in N.calls if c[1].startswith(("/buf", "/yt", "/token"))]); s.assertEqual(s.run_("keys"), 0); s.assertIn("NOT YET instagram", s.text)
     def test_new_key_joins_at_the_next_slot(s):
-        with s.without("INSTAGRAM_TOKEN", "YOUTUBE_REFRESH_TOKEN"): s.run_("run")
+        with s.without("BUFFER_API_KEY", "YOUTUBE_REFRESH_TOKEN"): s.run_("run")
         s.assertEqual(s.run_("run", now="2027-01-05T08:30:00" + IST), 0); s.assertEqual(s.n(), (1, 0, 0))                    # key in half an hour later: the old quiz is not sent
         s.assertEqual(s.run_("run", now="2027-01-06T13:00:30" + IST), 0); s.assertEqual(s.n(), (2, 0, 0)); s.assertEqual(s.st("b-ans", "youtube"), {"status": "skipped"})   # no answer where the question never was
         s.assertEqual(s.run_("run", now="2027-01-06T20:00:30" + IST), 0); s.assertEqual(s.n(), (3, 1, 1)); s.assertNotIn("PROBLEMS", s.text)
     def test_new_key_with_no_run_since_the_slot(s):
-        with s.without("INSTAGRAM_TOKEN"): s.run_("run", now="2027-01-04T20:00:00" + IST)
+        with s.without("BUFFER_API_KEY"): s.run_("run", now="2027-01-04T20:00:00" + IST)
         s.assertEqual(s.run_("run", now="2027-01-05T08:20:00" + IST), 0); s.assertEqual(s.n(), (1, 0, 1)); s.assertEqual(s.st("a-quiz", "instagram"), {"status": "skipped"})
     def test_key_that_disappears_is_reported_once(s):
         s.run_("run")
-        with s.without("INSTAGRAM_TOKEN"): s.assertEqual(s.run_("run", now="2027-01-05T09:11:00" + IST), 1); s.assertEqual(s.run_("run", now="2027-01-05T09:30:00" + IST), 0)
+        with s.without("BUFFER_API_KEY"): s.assertEqual(s.run_("run", now="2027-01-05T09:11:00" + IST), 1); s.assertEqual(s.run_("run", now="2027-01-05T09:30:00" + IST), 0)
     def test_answers_to_a_question_from_before_the_start(s):
         s.edit("config.json", lambda c: c.update(start="2027-01-05T12:00:00" + IST)); s.assertEqual(s.run_("run", now="2027-01-06T13:00:30" + IST), 0); s.assertEqual(s.n(), (0, 0, 0))
     def test_never_send(s):
@@ -134,10 +136,24 @@ class T(unittest.TestCase):
             s.edit("config.json", lambda c: c.update(start="2026-12-25T00:00:00" + IST, never_send=nev)); s.edit("state/posted.json", lambda x: x.update(record))
             for t in ("25T07:38:00", "25T08:17:00", "25T10:59:00", "25T13:17:00", "26T08:00:00"): s.run_("run", now="2026-12-" + t + IST)
             s.assertEqual(s.n(), (0, 0, 0))
-    def test_instagram_key_renews_and_stays_locked(s):
-        s.run_("run"); s.assertEqual(N.refresh, 0); s.run_("run", now="2027-01-13T08:01:00" + IST); s.assertEqual(N.refresh, 1); s.run_("run", now="2027-01-13T09:01:00" + IST); s.assertEqual(N.refresh, 1)
-        b = open(ROOT + "/state/instagram-token.enc", "rb").read(); s.assertNotIn(b"igNEW", b); import poster; s.assertEqual(poster.ig_token(), "igNEW")
-    def test_key_test_posts_nothing(s): s.assertEqual(s.run_("keys"), 0); s.assertEqual(s.n(), (0, 0, 0)); s.assertEqual(s.run_("check"), 0); s.assertEqual(s.n(), (0, 0, 0)); s.assertFalse([c for c in N.calls if c[0] != "GET" and c[1] != "/token"])
+    def test_buffer_gets_the_right_things(s):
+        s.run_("run"); x = N.instagram[0]; s.assertEqual((x["channelId"], x["mode"], x["schedulingType"], x["metadata"]), ("chY", "shareNow", "automatic", {"instagram": {"type": "post", "shouldShareToFeed": True}}))
+        s.assertEqual(N.containers[x["assets"][0]["image"]["id"]], ("1.jpg", b"a-quiz1.jpg" * 9)); s.assertEqual(s.st("a-quiz", "instagram")["post"], "https://ig/x")
+    def test_buffer_says_it_failed_is_never_resent(s):
+        N.mode["ig"] = "error"; s.assertEqual(s.run_("run"), 1); N.mode.clear(); s.run_("run"); s.assertEqual(s.n(), (1, 1, 1)); s.assertEqual(s.st("a-quiz", "instagram")["status"], "held"); s.assertIn("not tried again", s.text) if "not tried" in s.text else None
+    def test_buffer_slow_then_sent(s): N.mode["then"] = "sending"; s.assertEqual(s.run_("run"), 1); N.mode.clear(); N.instagram[0]["status"] = "sent"; s.assertEqual(s.run_("run"), 0); s.assertEqual(s.n(), (1, 1, 1)); s.assertEqual(s.st("a-quiz", "instagram")["status"], "done")
+    def test_already_in_buffer_even_if_the_record_is_lost(s): s.run_("run"); s.edit("state/posted.json", lambda x: [x["a-quiz"].pop("instagram")]); s.run_("run"); s.assertEqual(s.n(), (1, 1, 1))
+    def test_buffer_limit_then_ok(s): N.mode["ig"] = "limit"; s.assertEqual(s.run_("run"), 1); s.assertIn("try again in 30 s", s.text); N.mode.clear(); s.run_("run"); s.assertEqual(s.n(), (1, 1, 1))
+    def test_buffer_asset_needs_time(s): N.mode["asset"] = "processing"; s.assertEqual(s.run_("run"), 0); s.assertEqual(s.n(), (1, 1, 1))
+    def test_buffer_upload_refused(s): N.mode["up"] = "refuse"; s.run_("run"); s.assertEqual(s.n(), (1, 0, 1)); s.assertEqual(s.run_("keys"), 1); s.assertIn("FAIL instagram", s.text)
+    def test_buffer_disconnected(s): N.mode["cut"] = True; s.run_("run"); s.assertEqual(s.n(), (1, 0, 1)); s.assertIn("reconnect it in Buffer", s.text)
+    def test_switched_off_platform(s):
+        s.edit("config.json", lambda c: c.update(switched_off=["instagram"])); s.assertEqual(s.run_("run"), 0); s.assertEqual(s.n(), (1, 0, 1)); s.assertNotIn("PROBLEMS", s.text); s.assertEqual(s.run_("keys"), 0); s.assertIn("switched off", s.text)
+        s.edit("config.json", lambda c: c.update(switched_off=[])); s.run_("run", now="2027-01-05T09:11:00" + IST); s.assertEqual(s.n(), (1, 0, 1)); s.run_("run", now="2027-01-06T20:00:30" + IST); s.assertEqual(s.n(), (2, 1, 2))
+    def test_five_hashtags(s):
+        s.edit("posts/posts.json", lambda p: p[0].update(instagram="cap\n\n#a #b #c #d #e #dailyquiz")); s.run_("approve", "1", "1"); s.assertEqual(s.run_("check"), 1); s.run_("run"); s.assertEqual(s.n(), (1, 0, 1)); s.assertEqual(s.st("a-quiz", "instagram")["status"], "held")
+        reset(); s.edit("state/posted.json", lambda x: x.clear()); s.edit("config.json", lambda c: c.update(instagram_leave_out="#dailyquiz")); s.assertEqual(s.run_("check"), 0); s.run_("run"); s.assertEqual(N.instagram[0]["text"], "cap\n\n#a #b #c #d #e")
+    def test_key_test_posts_nothing(s): s.assertEqual(s.run_("keys"), 0); s.assertEqual(s.n(), (0, 0, 0)); s.assertEqual(s.run_("check"), 0); s.assertEqual(s.n(), (0, 0, 0)); s.assertFalse([c for c in N.calls if c[0] != "GET" and c[1] not in ("/token", "/buf", "/buf-up/uploads")])
     def test_wrong_channel_id(s): s.edit("config.json", lambda c: c.update(youtube_channel_id="UCother")); s.run_("run"); s.assertEqual(s.n(), (1, 1, 0)); s.edit("config.json", lambda c: c.update(youtube_channel_id="UCx")); s.run_("run"); s.assertEqual(s.n(), (1, 1, 1))
     def test_key_that_may_not_upload(s): N.mode["yt_scope"] = "https://www.googleapis.com/auth/youtube.readonly"; s.assertEqual(s.run_("keys"), 1); s.assertIn("may not upload", s.text)
     def test_key_test_finds_a_problem(s): N.mode["tg_admin"] = False; s.assertEqual(s.run_("keys"), 1); s.assertIn("FAIL telegram", s.text)

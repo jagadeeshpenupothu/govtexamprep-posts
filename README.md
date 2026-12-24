@@ -11,7 +11,7 @@ Posts for [govtexamprep.mypixelogs.com](https://govtexamprep.mypixelogs.com) on 
 
 Before each post, the files are compared with the approved ones and the question is compared with the live site. If anything differs, the post is held back and an issue is opened here.
 
-Keys are only in **Settings > Secrets and variables > Actions**. The renewed Instagram key in `state/` is locked with the key from there.
+Keys are only in **Settings > Secrets and variables > Actions**. Instagram goes through Buffer. `"switched_off"` in `config.json` leaves a platform out even when its key is there.
 
 **To stop all posting at once:** Actions > Post > ⋯ > Disable workflow.
 

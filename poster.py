@@ -9,17 +9,17 @@
 Order for every post: check the files, check the question against the live site, write "sending" to state/posted.json and push it,
 post, write "done". A post marked "sending" is never sent again until the site itself shows that it is not there.
 """
-import datetime as dt, hashlib, json, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, uuid
+import base64, datetime as dt, hashlib, json, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, uuid
 ROOT = os.environ.get("POSTER_ROOT") or os.path.dirname(os.path.abspath(__file__))
 E = os.environ.get
-TG = E("TG_API", "https://api.telegram.org"); IG = E("IG_API", "https://graph.instagram.com"); IGV = E("IG_VERSION", "v26.0")
+TG = E("TG_API", "https://api.telegram.org"); BUF = E("BUFFER_API", "https://api.buffer.com"); BUP = E("BUFFER_UPLOADS", "https://uploads.buffer.com")
 YT = E("YT_API", "https://www.googleapis.com"); GT = E("GOOGLE_TOKEN", "https://oauth2.googleapis.com/token"); SITE = E("SITE", "https://govtexamprep.mypixelogs.com")
 PLATFORMS = ("telegram", "instagram", "youtube")
 WAIT = float(E("WAIT_SCALE", "1"))          # tests set this to 0
 FINAL = ("done", "held", "missed", "skipped")
 LATE = dt.timedelta(hours=3)                # after this a missed post is skipped and reported
 LEAD = dt.timedelta(minutes=40)             # a run may start this early and wait
-SECRETS = [E(k) for k in ("TELEGRAM_BOT_TOKEN", "INSTAGRAM_TOKEN", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN", "GITHUB_TOKEN") if E(k)]
+SECRETS = [E(k) for k in ("TELEGRAM_BOT_TOKEN", "BUFFER_API_KEY", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN", "GITHUB_TOKEN") if E(k)]
 
 class Refused(Exception): "The site clearly did not post it. Safe to try again."
 class Unsure(Exception): "It may or may not have been posted. Never send again without looking."
@@ -42,7 +42,7 @@ def sha(b): return hashlib.sha256(b).hexdigest()
 def digest(p): return sha(json.dumps(p, ensure_ascii=False, sort_keys=True).encode())
 def pause(s): time.sleep(s * WAIT)
 
-def http(method, url, data=None, headers=None, timeout=90, raw=False):
+def http(method, url, data=None, headers=None, timeout=90):
     """Returns (status, headers, body). Raises Unsure when no clear answer came back."""
     if isinstance(data, dict): data = urllib.parse.urlencode(data).encode()
     req = urllib.request.Request(url, data=data, method=method, headers={"User-Agent": "govtexamprep-poster", **(headers or {})})
@@ -50,7 +50,6 @@ def http(method, url, data=None, headers=None, timeout=90, raw=False):
         with urllib.request.urlopen(req, timeout=timeout) as r: s, h, b = r.status, r.headers, r.read()
     except urllib.error.HTTPError as e: s, h, b = e.code, e.headers, e.read()
     except Exception as e: raise Unsure(f"no answer from {urllib.parse.urlsplit(url).netloc}: {type(e).__name__}")
-    if raw: return s, h, b
     try: j = json.loads(b or b"{}")
     except ValueError: j = {"error": b[:200].decode("utf-8", "replace")}
     return s, h, j
@@ -87,67 +86,94 @@ def post_telegram(p, cfg):
     raise Refused(f"Telegram: {j.get('description', s)}")
 def find_telegram(p, cfg): return None     # a bot cannot read a channel back
 
-# ---------- Instagram ----------
-ENC = "state/instagram-token.enc"
-def ssl(args, data): return subprocess.run(["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-iter", "300000", "-md", "sha256", "-a", "-pass", "env:INSTAGRAM_TOKEN", *args], input=data, capture_output=True)
-def ig_token():
-    """The key lasts 60 days. The renewed one is kept in the repository, locked with the key from the secrets."""
-    if not E("INSTAGRAM_TOKEN"): raise Refused("INSTAGRAM_TOKEN is missing in the repository's secrets")
-    if os.path.exists(path(ENC)):
-        r = ssl(["-d"], open(path(ENC), "rb").read())
-        if r.returncode == 0 and r.stdout.startswith(b"tok1:"):
-            t = r.stdout[5:].decode().strip(); SECRETS.append(t); print(f"::add-mask::{t}") if E("GITHUB_ACTIONS") else None; return t
-    return E("INSTAGRAM_TOKEN")
-def ig_renew(state):
-    last = state.get("_instagram_renewed"); t0 = state.setdefault("_instagram_first_seen", now().isoformat())
-    if now() - dt.datetime.fromisoformat(last or t0) < dt.timedelta(days=7): return
-    _, j = get_safe("GET", f"{IG}/refresh_access_token?" + urllib.parse.urlencode({"grant_type": "ig_refresh_token", "access_token": ig_token()}))
-    SECRETS.append(j["access_token"]); print(f"::add-mask::{j['access_token']}") if E("GITHUB_ACTIONS") else None
-    r = ssl(["-salt"], b"tok1:" + j["access_token"].encode()); assert r.returncode == 0, "openssl failed"
-    open(path(ENC), "wb").write(r.stdout); state["_instagram_renewed"] = now().isoformat(); log("Instagram key renewed, days left:", j.get("expires_in", 0) // 86400)
-def ig(method, ep, **kw):
-    a = {"Authorization": f"Bearer {ig_token()}"}
-    if method == "GET": return get_safe("GET", f"{IG}/{IGV}/{ep}" + ("?" + urllib.parse.urlencode(kw) if kw else ""), None, a)[1]
-    return get_safe("POST", f"{IG}/{IGV}/{ep}", kw, a)[1]
-def ig_me(cfg):
-    m = ig("GET", "me", fields="user_id,username"); m = m.get("data", [m])[0]
-    if m["username"] != cfg["instagram_account"]: raise Refused(f"the Instagram key is for @{m['username']}, not @{cfg['instagram_account']}")
-    return m["user_id"]
-def public(p, f, cfg):
-    """The picture's public address, after checking that it really serves this exact file."""
-    u = f"{cfg['media_base'].rstrip('/')}/posts/{p['id']}/{f}"; want = {"jpg": "image/jpeg", "mp4": "video/mp4"}[f.rsplit(".", 1)[1]]
-    for k in range(4):
+# ---------- Instagram, through Buffer ----------
+class Stopped(Exception): "Never try this one again by itself; somebody has to look."
+_buf = {}
+def buffer(query, **variables):
+    """One question to Buffer. Raises Refused when Buffer clearly said no, Unsure when no clear answer came back."""
+    if not E("BUFFER_API_KEY"): raise Refused("BUFFER_API_KEY is missing in the repository's secrets")
+    s, h, j = http("POST", BUF, json.dumps({"query": query, "variables": variables}).encode(), {"Authorization": f"Bearer {E('BUFFER_API_KEY')}", "Content-Type": "application/json"})
+    if s >= 500: raise Unsure(f"Buffer answered {s}")
+    if s >= 400: raise Refused(f"Buffer: {s} {j.get('errors') or j}" + (f", try again in {h['Retry-After']} s" if h.get("Retry-After") else ""))
+    if j.get("errors"):
+        code = (j["errors"][0].get("extensions") or {}).get("code", "")
+        raise (Unsure if code in ("", "UNEXPECTED", "INTERNAL_SERVER_ERROR") else Refused)(f"Buffer: {code} {j['errors'][0].get('message')}")
+    return j["data"]
+def buffer_ask(query, **v):
+    """For questions that change nothing, so they can be repeated."""
+    for k in range(3):
+        try: return buffer(query, **v)
+        except Unsure as e: err = e
+        pause(10 * (k + 1))
+    raise Refused(clean(err))
+def buffer_channel(cfg):
+    """(organisation, channel) of the one Instagram account this may post to."""
+    if not _buf:
+        seen = []
+        for o in buffer_ask("query { account { organizations { id } } }")["account"]["organizations"]:
+            for c in buffer_ask("query($o: OrganizationId!) { channels(input: {organizationId: $o}) { id name service type isDisconnected isLocked } }", o=o["id"])["channels"]:
+                seen.append(f"{c['service']} {c['name']}")
+                if c["service"] == "instagram" and c["name"].lower().lstrip("@") == cfg["instagram_account"].lower(): _buf.update(org=o["id"], channel=c["id"], c=c)
+        if not _buf: raise Refused(f"Buffer has no Instagram channel @{cfg['instagram_account']}, only: {', '.join(seen) or 'none'}")
+    c = _buf["c"]; no = [w for k, w in (("isDisconnected", "is disconnected; reconnect it in Buffer"), ("isLocked", "is locked by the plan")) if c.get(k)] + ["is a personal profile, which cannot post by itself"] * (c["type"] == "profile")
+    if no: raise Refused(f"@{cfg['instagram_account']} in Buffer {' and '.join(no)}")
+    return _buf["org"], _buf["channel"]
+def buffer_upload(f, org):
+    """Puts one file on Buffer. It is not a post yet; Buffer deletes files that no post uses."""
+    b = open(f, "rb").read(); b64 = lambda x: base64.b64encode(x.encode()).decode()
+    meta = f"filename {b64(os.path.basename(f))},organizationId {b64(org)}"
+    for k in range(3):
         try:
-            s, h, b = http("GET", u, raw=True)
-            if s == 200 and sha(b) == p["sha256"][f] and h.get("Content-Type", "").split(";")[0] == want: return u
-            err = f"{s} {h.get('Content-Type')}"
+            s, h, j = http("POST", BUP + "/uploads", b, {"Authorization": f"Bearer {E('BUFFER_API_KEY')}", "Tus-Resumable": "1.0.0", "Content-Type": "application/offset+octet-stream", "Upload-Length": str(len(b)), "Upload-Metadata": meta}, 300)
+            if s == 201 and j.get("id"): break
+            err = f"{s} {j}"
+            if s < 500 and s != 429: raise Refused(f"Buffer did not take {os.path.basename(f)}: {err}")
         except Unsure as e: err = str(e)
-        pause(20)
-    raise Refused(f"public address of {f} is not right: {err}")
-def ig_ready(cid):
-    for _ in range(60):
-        st = ig("GET", cid, fields="status_code,status")
-        if st.get("status_code") == "FINISHED": return cid
-        if st.get("status_code") in ("ERROR", "EXPIRED"): raise Refused(f"Instagram could not read the file: {st.get('status')}")
-        pause(5)
-    raise Refused("Instagram took too long to read the file")
+        pause(15 * (k + 1))
+    else: raise Refused(f"Buffer did not take {os.path.basename(f)}: {err}")
+    if j.get("size") not in (None, len(b)): raise Refused(f"Buffer got {j['size']} of {len(b)} bytes of {os.path.basename(f)}")
+    st = j.get("status", "ready")
+    for w in (5, 10, 20, 40, 60, 60):
+        if st != "processing": break
+        pause(w); st = buffer_ask("query($o: OrganizationId!, $i: [AssetId!]!) { assets(input: {organizationId: $o, ids: $i}) { edges { node { id status } } } }", o=org, i=[j["id"]])["assets"]["edges"][0]["node"]["status"]
+    if st != "ready": raise Refused(f"Buffer could not prepare {os.path.basename(f)}: {st}")
+    return j["id"]
+def caption_instagram(p, cfg):
+    t = p["instagram"]; tags = re.findall(r"#\w+", t); top = 5   # Instagram's own limit
+    if len(tags) <= top: return t
+    drop = cfg.get("instagram_leave_out")   # set only after the owner has agreed to it
+    if drop and tags[-1] == drop and len(tags) == top + 1: return t[:t.rindex(drop)].rstrip()
+    raise Stopped(f"the Instagram caption has {len(tags)} hashtags and Instagram allows {top}")
+BUFFER_POST = "id text status externalLink error { message }"
+same = lambda a: re.sub(r"\W+", "", a or "")
+def buffer_find(p, cfg):
+    """The newest posts on this channel, sent, waiting or failed: is this one among them?"""
+    org, ch = buffer_channel(cfg)
+    q = "query($o: OrganizationId!, $c: [ChannelId!]) { posts(first: 30, input: {organizationId: $o, sort: [{field: createdAt, direction: desc}], filter: {channelIds: $c}}) { edges { node { %s } } } }" % BUFFER_POST
+    return next((n["node"] for n in buffer_ask(q, o=org, c=[ch])["posts"]["edges"] if same(n["node"]["text"]) == same(caption_instagram(p, cfg))), None)
+def buffer_outcome(n):
+    if n["status"] == "sent": return n.get("externalLink") or n["id"]
+    if n["status"] == "error": raise Stopped(f"Buffer could not publish it: {(n.get('error') or {}).get('message')}")
+    if n["status"] in ("scheduled", "sending"): return None
+    raise Stopped(f"it stands in Buffer as {n['status']}")
+def buffer_wait(n):
+    for w in (15, 30, 60, 90, 120, 0):
+        got = buffer_outcome(n)
+        if got: return got
+        if w: pause(w); n = buffer_ask("query($i: PostId!) { post(input: {id: $i}) { %s } }" % BUFFER_POST, i=n["id"])["post"]
+    raise Unsure("Buffer has the post but has not published it yet")
 def post_instagram(p, cfg):
-    me = ig_me(cfg)
-    if p["instagram_as"] == "reel": c = ig("POST", f"{me}/media", media_type="REELS", video_url=public(p, p["video"], cfg), caption=p["instagram"], share_to_feed="true", thumb_offset="3000")["id"]
-    elif len(p["images"]) == 1: c = ig("POST", f"{me}/media", image_url=public(p, p["images"][0], cfg), caption=p["instagram"])["id"]
-    else:
-        kids = [ig("POST", f"{me}/media", image_url=public(p, f, cfg), is_carousel_item="true")["id"] for f in p["images"]]
-        for k in kids: ig_ready(k)
-        c = ig("POST", f"{me}/media", media_type="CAROUSEL", children=",".join(kids), caption=p["instagram"])["id"]
-    ig_ready(c)
-    s, _, j = http("POST", f"{IG}/{IGV}/{me}/media_publish", {"creation_id": c}, {"Authorization": f"Bearer {ig_token()}"}, 120)   # the one step that publishes
-    if s < 400 and j.get("id"): return j["id"]
-    raise Unsure(f"Instagram answered {s}: {j}")    # the next run looks at the account before trying again
+    org, ch = buffer_channel(cfg); text = caption_instagram(p, cfg); n = buffer_find(p, cfg)
+    if not n:
+        reel = p["instagram_as"] == "reel"
+        assets = [{"video": {"id": buffer_upload(path("posts", p["id"], p["video"]), org), "metadata": {"thumbnailOffset": 3000}}}] if reel else [{"image": {"id": buffer_upload(path("posts", p["id"], f), org)}} for f in p["images"]]
+        r = buffer("mutation($i: CreatePostInput!) { createPost(input: $i) { __typename ... on PostActionSuccess { post { %s } } ... on MutationError { message } } }" % BUFFER_POST,   # the one step that publishes
+            i={"channelId": ch, "text": text, "schedulingType": "automatic", "mode": "shareNow", "assets": assets, "metadata": {"instagram": {"type": "reel" if reel else "post", "shouldShareToFeed": True}}})["createPost"]
+        if not r.get("post"): raise Refused(f"Buffer: {r.get('__typename')} {r.get('message')}")
+        n = r["post"]
+    return buffer_wait(n)
 def find_instagram(p, cfg):
-    same = lambda a: re.sub(r"\W+", "", a or "")
-    for m in ig("GET", f"{ig_me(cfg)}/media", fields="id,caption,timestamp", limit="25").get("data", []):
-        if same(m.get("caption")) == same(p["instagram"]): return m["id"]
-    return False
+    n = buffer_find(p, cfg); return buffer_wait(n) if n else False
 
 # ---------- YouTube ----------
 _yt = {}
@@ -177,8 +203,9 @@ def find_youtube(p, cfg):
     _, j = get_safe("GET", f"{YT}/youtube/v3/playlistItems?part=snippet&maxResults=25&playlistId=" + yt_channel(cfg), None, yt_auth())
     return next((i["snippet"]["resourceId"]["videoId"] for i in j.get("items", []) if i["snippet"]["title"].strip() == p["youtube"]["title"].strip()), False)
 
-KEYS = dict(telegram=("TELEGRAM_BOT_TOKEN",), instagram=("INSTAGRAM_TOKEN",), youtube=("YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN"))
+KEYS = dict(telegram=("TELEGRAM_BOT_TOKEN",), instagram=("BUFFER_API_KEY",), youtube=("YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN"))
 has_key = lambda pf: all(E(k) for k in KEYS[pf])
+ready = lambda pf, cfg: has_key(pf) and pf not in cfg.get("switched_off", [])
 SEND = dict(telegram=post_telegram, instagram=post_instagram, youtube=post_youtube); FIND = dict(telegram=find_telegram, instagram=find_instagram, youtube=find_youtube)
 
 # ---------- checks ----------
@@ -227,11 +254,11 @@ def run():
     # A platform without its key is left out quietly. It joins from the first post after the first run that sees its key; earlier posts are never sent late.
     first = "_joined" not in state; joined = state.setdefault("_joined", {})
     for pf in cfg["platforms"]:
-        if has_key(pf):
+        if ready(pf, cfg):
             if not joined.get(pf): joined[pf] = cfg["start"] if first else t.isoformat(); log(f"{pf}: posts from {joined[pf]}")
         else:
-            if joined.get(pf): problems.append(f"the {pf} key is no longer in the repository's secrets, so {pf} is left out until it is back")
-            else: log(f"{pf}: no key yet, left out")
+            if joined.get(pf) and not has_key(pf): problems.append(f"the {pf} key is no longer in the repository's secrets, so {pf} is left out until it is back")
+            else: log(f"{pf}: {'switched off in config.json' if has_key(pf) else 'no key yet'}, left out")
             joined[pf] = None
     for p in posts:
         if dt.datetime.fromisoformat(cfg["start"]) <= dt.datetime.fromisoformat(p["at"]) <= t + LEAD:
@@ -245,9 +272,6 @@ def run():
                 s = state.setdefault(p["id"], {}).get(pf, {})
                 if s.get("status") in FINAL: continue
                 state[p["id"]][pf] = {**s, "status": "missed"}; problems.append(f"{p['id']} did not go out on {pf} ({s.get('error', 'no run at its time')})")
-    if "instagram" in cfg["platforms"] and joined["instagram"]:
-        try: ig_renew(state)
-        except Exception as e: problems.append(f"Instagram key could not be renewed: {e}")
     for p in due:
         if dt.datetime.fromisoformat(p["at"]) < dt.datetime.fromisoformat(cfg["start"]): continue
         st = state.setdefault(p["id"], {}); todo = [pf for pf in cfg["platforms"] if st.get(pf, {}).get("status") not in FINAL]
@@ -272,6 +296,7 @@ def run():
                 st[pf] = {"status": "sending", "tries": s.get("tries", 0) + 1, "at": now().isoformat()}; dump("state/posted.json", state); push(f"{p['id']} {pf}: sending")
                 got = SEND[pf](p, cfg); st[pf] = {**st[pf], "status": "done", "post": got}; log(p["id"], pf, "done", got)
             except Refused as e: st[pf] = {**st.get(pf, {}), "status": "refused", "error": clean(e)}; problems.append(f"{p['id']} on {pf}: {e}")
+            except Stopped as e: st[pf] = {**st.get(pf, {}), "status": "held", "error": clean(e)}; problems.append(f"{p['id']} on {pf}: {e}. It is not tried again.")
             except Unsure as e: st[pf] = {**st.get(pf, {}), "status": "sending", "error": clean(e)}; problems.append(f"{p['id']} on {pf}: {e}. It is not sent again until the next run has looked.")
             dump("state/posted.json", state); push(f"{p['id']} {pf}: {st[pf]['status']}")
     dump("state/posted.json", state); push("record")
@@ -283,7 +308,9 @@ def keys():
         t = tg_token(); _, me = get_safe("GET", f"{TG}/bot{t}/getMe"); _, m = get_safe("GET", f"{TG}/bot{t}/getChatMember?" + urllib.parse.urlencode({"chat_id": cfg["telegram_channel"], "user_id": me["result"]["id"]}))
         if not m["result"].get("can_post_messages"): raise Refused("the bot is not an admin that can post in the channel")
         return "@" + me["result"]["username"] + " can post"
-    def igk(): u = ig_me(cfg); return f"@{cfg['instagram_account']}, posts used today: " + str(ig("GET", f"{u}/content_publishing_limit", fields="quota_usage").get("data", [{}])[0].get("quota_usage"))
+    def igk():
+        org, ch = buffer_channel(cfg); p = next(p for p in posts_list() if p["images"]); buffer_upload(path("posts", p["id"], p["images"][0]), org)
+        return f"@{cfg['instagram_account']} through Buffer, channel {ch}, files can be uploaded" + (" (switched off in config.json)" if not ready("instagram", cfg) else "")
     def ytk():
         yt_channel(cfg); may = _yt["may"].split()
         if not any(x.rsplit("/", 1)[1] in ("youtube", "youtube.upload", "youtube.force-ssl") for x in may if "/" in x): raise Refused(f"the YouTube key may not upload: {' '.join(may)}")
@@ -294,9 +321,11 @@ def keys():
         except Exception as e: bad = 1; log("FAIL", n, e)
     log("Nothing was posted."); return bad
 def check():
-    bad = 0; ap = load("approved.json"); posts = posts_list()
+    bad = 0; ap = load("approved.json"); posts = posts_list(); cfg = load("config.json")
     for p in posts:
-        try: check_files(p); check_live(p)
+        try:
+            check_files(p); check_live(p)
+            if "instagram" not in cfg.get("switched_off", []): caption_instagram(p, cfg)
         except Exception as e: bad += 1; log("FAIL", p["id"], e)
     log(f"{len(posts)} posts, {bad} with a problem, {sum(ap.get(p['id']) == digest(p) for p in posts)} approved. Nothing was posted."); return bool(bad)
 def approve(a, b):

@@ -1,11 +1,11 @@
 {
  "live": true,
  "start": "2026-12-25T01:30:00+05:30",
+ "switched_off": ["instagram"],
  "never_send": ["day01-quiz"],
  "platforms": ["telegram", "instagram", "youtube"],
  "telegram_channel": "@govtexamprepalerts",
  "instagram_account": "govtexamprepalerts",
  "youtube_handle": "govtexamprepalerts",
- "youtube_channel_id": "UC-JDa4sakITz3ftbGM4UT1g",
- "media_base": "https://jagadeeshpenupothu.github.io/govtexamprep-posts"
+ "youtube_channel_id": "UC-JDa4sakITz3ftbGM4UT1g"
 }
