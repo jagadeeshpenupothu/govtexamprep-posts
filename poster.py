@@ -16,6 +16,7 @@ TG = E("TG_API", "https://api.telegram.org"); IG = E("IG_API", "https://graph.in
 YT = E("YT_API", "https://www.googleapis.com"); GT = E("GOOGLE_TOKEN", "https://oauth2.googleapis.com/token"); SITE = E("SITE", "https://govtexamprep.mypixelogs.com")
 PLATFORMS = ("telegram", "instagram", "youtube")
 WAIT = float(E("WAIT_SCALE", "1"))          # tests set this to 0
+FINAL = ("done", "held", "missed", "skipped")
 LATE = dt.timedelta(hours=3)                # after this a missed post is skipped and reported
 LEAD = dt.timedelta(minutes=40)             # a run may start this early and wait
 SECRETS = [E(k) for k in ("TELEGRAM_BOT_TOKEN", "INSTAGRAM_TOKEN", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN", "GITHUB_TOKEN") if E(k)]
@@ -175,6 +176,8 @@ def find_youtube(p, cfg):
     _, j = get_safe("GET", f"{YT}/youtube/v3/playlistItems?part=snippet&maxResults=25&playlistId=" + yt_channel(cfg), None, yt_auth())
     return next((i["snippet"]["resourceId"]["videoId"] for i in j.get("items", []) if i["snippet"]["title"].strip() == p["youtube"]["title"].strip()), False)
 
+KEYS = dict(telegram=("TELEGRAM_BOT_TOKEN",), instagram=("INSTAGRAM_TOKEN",), youtube=("YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN"))
+has_key = lambda pf: all(E(k) for k in KEYS[pf])
 SEND = dict(telegram=post_telegram, instagram=post_instagram, youtube=post_youtube); FIND = dict(telegram=find_telegram, instagram=find_instagram, youtube=find_youtube)
 
 # ---------- checks ----------
@@ -219,18 +222,34 @@ def run():
     if cfg.get("live") is not True: log("Posting is switched off in config.json. Nothing sent."); return 0
     approved = load("approved.json"); t = now()
     due = [p for p in posts if t - LATE <= dt.datetime.fromisoformat(p["at"]) <= t + LEAD]
+    never = set(cfg.get("never_send", [])); posts = [p for p in posts if p["id"] not in never]; due = [p for p in due if p["id"] not in never]
+    # A platform without its key is left out quietly. It joins from the first post after the first run that sees its key; earlier posts are never sent late.
+    first = "_joined" not in state; joined = state.setdefault("_joined", {})
+    for pf in cfg["platforms"]:
+        if has_key(pf):
+            if not joined.get(pf): joined[pf] = cfg["start"] if first else t.isoformat(); log(f"{pf}: posts from {joined[pf]}")
+        else:
+            if joined.get(pf): problems.append(f"the {pf} key is no longer in the repository's secrets, so {pf} is left out until it is back")
+            else: log(f"{pf}: no key yet, left out")
+            joined[pf] = None
+    for p in posts:
+        if dt.datetime.fromisoformat(cfg["start"]) <= dt.datetime.fromisoformat(p["at"]) <= t + LEAD:
+            for pf in cfg["platforms"]:
+                if not joined[pf] or dt.datetime.fromisoformat(p["at"]) < dt.datetime.fromisoformat(joined[pf]): state.setdefault(p["id"], {}).setdefault(pf, {"status": "skipped"})
+    asked = {p["id"]: dt.datetime.fromisoformat(p["at"]) for p in posts_list()}
+    not_there = lambda n, pf: state.get(n, {}).get(pf, {}).get("status") == "skipped" or (not state.get(n, {}).get(pf) and asked[n] < dt.datetime.fromisoformat(cfg["start"]))
     for p in posts:   # anything whose time has fully passed without being sent is reported once
         if dt.datetime.fromisoformat(p["at"]) < t - LATE and dt.datetime.fromisoformat(p["at"]) > dt.datetime.fromisoformat(cfg["start"]):
             for pf in cfg["platforms"]:
                 s = state.setdefault(p["id"], {}).get(pf, {})
-                if s.get("status") in ("done", "held", "missed"): continue
+                if s.get("status") in FINAL: continue
                 state[p["id"]][pf] = {**s, "status": "missed"}; problems.append(f"{p['id']} did not go out on {pf} ({s.get('error', 'no run at its time')})")
-    if "instagram" in cfg["platforms"]:
+    if "instagram" in cfg["platforms"] and joined["instagram"]:
         try: ig_renew(state)
         except Exception as e: problems.append(f"Instagram key could not be renewed: {e}")
     for p in due:
         if dt.datetime.fromisoformat(p["at"]) < dt.datetime.fromisoformat(cfg["start"]): continue
-        st = state.setdefault(p["id"], {}); todo = [pf for pf in cfg["platforms"] if st.get(pf, {}).get("status") not in ("done", "held", "missed")]
+        st = state.setdefault(p["id"], {}); todo = [pf for pf in cfg["platforms"] if st.get(pf, {}).get("status") not in FINAL]
         if not todo: continue
         if approved.get(p["id"]) != digest(p): problems.append(f"{p['id']} is not approved as it stands now, so it was held back"); [st.__setitem__(pf, {"status": "held", "error": "not approved"}) for pf in todo]; continue
         try: check_files(p); check_live(p)
@@ -241,6 +260,7 @@ def run():
         for pf in todo:
             s = st.get(pf, {})
             miss = [n for n in p["needs"] if state.get(n, {}).get(pf, {}).get("status") != "done"]
+            if any(not_there(n, pf) for n in miss): st[pf] = {"status": "skipped"}; log(f"{p['id']} on {pf}: left out, its question was never on {pf}"); continue
             if miss: st[pf] = {"status": "held", "error": f"its question {', '.join(miss)} was not posted on {pf}"}; problems.append(f"{p['id']} on {pf}: {st[pf]['error']}"); continue
             try:
                 if s.get("status") == "sending":   # an earlier run stopped halfway: look before doing anything
@@ -264,6 +284,7 @@ def keys():
         return "@" + me["result"]["username"] + " can post"
     def igk(): u = ig_me(cfg); return f"@{cfg['instagram_account']}, posts used today: " + str(ig("GET", f"{u}/content_publishing_limit", fields="quota_usage").get("data", [{}])[0].get("quota_usage"))
     for n, f in (("telegram", tg), ("instagram", igk), ("youtube", lambda: "@" + cfg["youtube_handle"] if yt_channel(cfg) else "")):
+        if not has_key(n): log("NOT YET", n, "has no key; it is left out until it has one"); continue
         try: log("OK  ", n, f())
         except Exception as e: bad = 1; log("FAIL", n, e)
     log("Nothing was posted."); return bad
@@ -274,8 +295,9 @@ def check():
         except Exception as e: bad += 1; log("FAIL", p["id"], e)
     log(f"{len(posts)} posts, {bad} with a problem, {sum(ap.get(p['id']) == digest(p) for p in posts)} approved. Nothing was posted."); return bool(bad)
 def approve(a, b):
-    ap = load("approved.json"); n = 0
+    ap = load("approved.json"); n = 0; cfg = load("config.json")
     for p in posts_list():
+        if p["id"] in cfg.get("never_send", []): continue
         if int(a) <= p["day"] <= int(b): check_files(p); ap[p["id"]] = digest(p); n += 1
     dump("approved.json", ap); log(n, "posts approved"); return 0
 if __name__ == "__main__":

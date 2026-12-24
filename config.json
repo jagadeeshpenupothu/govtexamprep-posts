@@ -1,6 +1,7 @@
 {
  "live": false,
  "start": "2026-12-25T00:00:00+05:30",
+ "never_send": ["day01-quiz"],
  "platforms": ["telegram", "instagram", "youtube"],
  "telegram_channel": "@govtexamprepalerts",
  "instagram_account": "govtexamprepalerts",

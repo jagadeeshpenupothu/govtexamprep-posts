@@ -5,6 +5,7 @@ Posts for [govtexamprep.mypixelogs.com](https://govtexamprep.mypixelogs.com) on 
 - `posts/` holds each post: cards, video and captions (`posts.json`).
 - `approved.json` lists the posts that may go out. A post that changes after approval is held back.
 - `config.json` has the main switch, `"live"`. While it is `false`, nothing is posted.
+- A platform whose key is not in the secrets yet is left out. It joins from the next post after its key is in; old posts are not sent late.
 - `state/posted.json` records what went out, so nothing is posted twice.
 - **Actions > Post** runs by itself at each slot. **Actions > Test (posts nothing)** checks the keys and every post.
 

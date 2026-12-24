@@ -100,10 +100,40 @@ class T(unittest.TestCase):
         s.assertEqual(s.n(), (3, 3, 3)); s.assertEqual([k for k, _ in N.telegram], ["sendPhoto", "sendMediaGroup", "sendPhoto"]); s.assertEqual([c.get("media_type") for c in N.instagram], [None, "CAROUSEL", "REELS"])
     def test_too_late_is_skipped(s): s.assertEqual(s.run_("run", now="2027-01-05T11:30:00" + IST), 1); s.assertEqual(s.n(), (0, 0, 0)); s.assertIn("did not go out", s.text); s.assertEqual(s.run_("run", now="2027-01-05T11:40:00" + IST), 0)
     def test_nothing_before_start(s): s.edit("config.json", lambda c: c.update(start="2027-01-05T12:00:00" + IST)); s.assertEqual(s.run_("run"), 0); s.assertEqual(s.n(), (0, 0, 0))
-    def test_missing_key(s):
-        k = os.environ.pop("INSTAGRAM_TOKEN")
-        try: s.run_("run"); s.assertEqual(s.n(), (1, 0, 1))
-        finally: os.environ["INSTAGRAM_TOKEN"] = k
+    @contextlib.contextmanager
+    def without(s, *names):
+        old = {k: os.environ.pop(k) for k in names}
+        try: yield
+        finally: os.environ.update(old)
+    def test_missing_key_is_left_out_quietly(s):
+        with s.without("INSTAGRAM_TOKEN", "YOUTUBE_REFRESH_TOKEN"):
+            s.assertEqual(s.run_("run"), 0); s.assertEqual(s.n(), (1, 0, 0)); s.assertEqual(s.st("a-quiz", "instagram"), {"status": "skipped"}); s.assertNotIn("PROBLEMS", s.text)
+            s.assertEqual(s.run_("run", now="2027-01-05T11:30:00" + IST), 0); s.assertNotIn("PROBLEMS", s.text)
+            s.assertFalse([c for c in N.calls if c[1].startswith(("/ig", "/yt", "/token"))]); s.assertEqual(s.run_("keys"), 0); s.assertIn("NOT YET instagram", s.text)
+    def test_new_key_joins_at_the_next_slot(s):
+        with s.without("INSTAGRAM_TOKEN", "YOUTUBE_REFRESH_TOKEN"): s.run_("run")
+        s.assertEqual(s.run_("run", now="2027-01-05T08:30:00" + IST), 0); s.assertEqual(s.n(), (1, 0, 0))                    # key in half an hour later: the old quiz is not sent
+        s.assertEqual(s.run_("run", now="2027-01-06T13:00:30" + IST), 0); s.assertEqual(s.n(), (2, 0, 0)); s.assertEqual(s.st("b-ans", "youtube"), {"status": "skipped"})   # no answer where the question never was
+        s.assertEqual(s.run_("run", now="2027-01-06T20:00:30" + IST), 0); s.assertEqual(s.n(), (3, 1, 1)); s.assertNotIn("PROBLEMS", s.text)
+    def test_new_key_with_no_run_since_the_slot(s):
+        with s.without("INSTAGRAM_TOKEN"): s.run_("run", now="2027-01-04T20:00:00" + IST)
+        s.assertEqual(s.run_("run", now="2027-01-05T08:20:00" + IST), 0); s.assertEqual(s.n(), (1, 0, 1)); s.assertEqual(s.st("a-quiz", "instagram"), {"status": "skipped"})
+    def test_key_that_disappears_is_reported_once(s):
+        s.run_("run")
+        with s.without("INSTAGRAM_TOKEN"): s.assertEqual(s.run_("run", now="2027-01-05T09:11:00" + IST), 1); s.assertEqual(s.run_("run", now="2027-01-05T09:30:00" + IST), 0)
+    def test_answers_to_a_question_from_before_the_start(s):
+        s.edit("config.json", lambda c: c.update(start="2027-01-05T12:00:00" + IST)); s.assertEqual(s.run_("run", now="2027-01-06T13:00:30" + IST), 0); s.assertEqual(s.n(), (0, 0, 0))
+    def test_never_send(s):
+        s.edit("config.json", lambda c: c.update(never_send=["a-quiz"])); s.assertEqual(s.run_("run"), 0); s.assertEqual(s.n(), (0, 0, 0))
+        s.edit("approved.json", lambda a: a.clear()); s.run_("approve", "1", "1"); s.assertNotIn("a-quiz", json.load(open(ROOT + "/approved.json")))
+    def test_day_1_quiz_can_never_go_out_again(s):
+        """The real config.json and the real record, with the record both present and lost."""
+        top = os.path.dirname(HERE); real = json.load(open(top + "/state/posted.json")); s.assertEqual([real["day01-quiz"][k]["status"] for k in ("telegram", "instagram", "youtube")], ["done"] * 3); never = json.load(open(top + "/config.json"))["never_send"]
+        for record, nev in ((real, never), ({}, never), (real, [])):
+            reset(); make("2026-12-25T08:00:00" + IST); os.rename(ROOT + "/posts/a-quiz", ROOT + "/posts/day01-quiz"); s.edit("posts/posts.json", lambda p: p[0].update(id="day01-quiz")); s.run_("approve", "1", "1")
+            s.edit("config.json", lambda c: c.update(start="2026-12-25T00:00:00" + IST, never_send=nev)); s.edit("state/posted.json", lambda x: x.update(record))
+            for t in ("25T07:38:00", "25T08:17:00", "25T10:59:00", "25T13:17:00", "26T08:00:00"): s.run_("run", now="2026-12-" + t + IST)
+            s.assertEqual(s.n(), (0, 0, 0))
     def test_instagram_key_renews_and_stays_locked(s):
         s.run_("run"); s.assertEqual(N.refresh, 0); s.run_("run", now="2027-01-13T08:01:00" + IST); s.assertEqual(N.refresh, 1); s.run_("run", now="2027-01-13T09:01:00" + IST); s.assertEqual(N.refresh, 1)
         b = open(ROOT + "/state/instagram-token.enc", "rb").read(); s.assertNotIn(b"igNEW", b); import poster; s.assertEqual(poster.ig_token(), "igNEW")
