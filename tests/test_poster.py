@@ -36,8 +36,8 @@ class H(BaseHTTPRequestHandler):
             if k[-1] == "media" and s.command == "POST": f = dict(urllib.parse.parse_qsl(body.decode())); i = f"c{len(N.containers)}"; N.containers[i] = f; return s.out(200, {"id": i})
             if k[-1] == "media": return s.out(200, {"data": [{"id": "old", "caption": f.get("caption")} for f in N.instagram]})
             return s.out(200, {"status_code": m.get("ig_status", "FINISHED")})
-        if p == "/token": return s.out(200, {"access_token": "ytA"})
-        if p == "/yt/youtube/v3/channels": return s.out(200, {"items": [{"snippet": {"customUrl": N.yt}, "contentDetails": {"relatedPlaylists": {"uploads": "UU"}}}]})
+        if p == "/token": return s.out(200, {"access_token": "ytA", "scope": m.get("yt_scope", "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly")})
+        if p == "/yt/youtube/v3/channels": return s.out(200, {"items": [{"id": "UCx", "snippet": {"customUrl": N.yt}, "contentDetails": {"relatedPlaylists": {"uploads": "UU"}}}]})
         if p == "/yt/youtube/v3/playlistItems": return s.out(200, {"items": [{"snippet": {"title": v["snippet"]["title"], "resourceId": {"videoId": "v0"}}} for v in N.youtube]})
         if p == "/yt/upload/youtube/v3/videos" and s.command == "POST": N.meta = json.loads(body); return s.out(200, {}, Location=BASE + "/yt/session")
         if p == "/yt/session":
@@ -138,5 +138,7 @@ class T(unittest.TestCase):
         s.run_("run"); s.assertEqual(N.refresh, 0); s.run_("run", now="2027-01-13T08:01:00" + IST); s.assertEqual(N.refresh, 1); s.run_("run", now="2027-01-13T09:01:00" + IST); s.assertEqual(N.refresh, 1)
         b = open(ROOT + "/state/instagram-token.enc", "rb").read(); s.assertNotIn(b"igNEW", b); import poster; s.assertEqual(poster.ig_token(), "igNEW")
     def test_key_test_posts_nothing(s): s.assertEqual(s.run_("keys"), 0); s.assertEqual(s.n(), (0, 0, 0)); s.assertEqual(s.run_("check"), 0); s.assertEqual(s.n(), (0, 0, 0)); s.assertFalse([c for c in N.calls if c[0] != "GET" and c[1] != "/token"])
+    def test_wrong_channel_id(s): s.edit("config.json", lambda c: c.update(youtube_channel_id="UCother")); s.run_("run"); s.assertEqual(s.n(), (1, 1, 0)); s.edit("config.json", lambda c: c.update(youtube_channel_id="UCx")); s.run_("run"); s.assertEqual(s.n(), (1, 1, 1))
+    def test_key_that_may_not_upload(s): N.mode["yt_scope"] = "https://www.googleapis.com/auth/youtube.readonly"; s.assertEqual(s.run_("keys"), 1); s.assertIn("may not upload", s.text)
     def test_key_test_finds_a_problem(s): N.mode["tg_admin"] = False; s.assertEqual(s.run_("keys"), 1); s.assertIn("FAIL telegram", s.text)
 if __name__ == "__main__": unittest.main(verbosity=1)

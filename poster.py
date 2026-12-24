@@ -155,11 +155,12 @@ def yt_auth():
     if not _yt:
         d = {k: E("YOUTUBE_" + k.upper()) for k in ("client_id", "client_secret", "refresh_token")}
         if not all(d.values()): raise Refused("a YOUTUBE_ key is missing in the repository's secrets")
-        _yt["t"] = get_safe("POST", GT, {**d, "grant_type": "refresh_token"})[1]["access_token"]; SECRETS.append(_yt["t"])
+        j = get_safe("POST", GT, {**d, "grant_type": "refresh_token"})[1]; _yt["t"] = j["access_token"]; _yt["may"] = j.get("scope", ""); SECRETS.append(_yt["t"])
     return {"Authorization": f"Bearer {_yt['t']}"}
 def yt_channel(cfg):
     _, j = get_safe("GET", f"{YT}/youtube/v3/channels?part=snippet,contentDetails&mine=true", None, yt_auth()); it = j.get("items") or [{}]
     if it[0].get("snippet", {}).get("customUrl", "").lower().lstrip("@") != cfg["youtube_handle"].lower(): raise Refused(f"the YouTube key is for {it[0].get('snippet', {}).get('customUrl')}, not @{cfg['youtube_handle']}")
+    if cfg.get("youtube_channel_id") and it[0].get("id") != cfg["youtube_channel_id"]: raise Refused(f"the YouTube key is for channel {it[0].get('id')}, not {cfg['youtube_channel_id']}")
     return it[0]["contentDetails"]["relatedPlaylists"]["uploads"]
 def post_youtube(p, cfg):
     yt_channel(cfg); v = open(path("posts", p["id"], p["video"]), "rb").read()
@@ -283,7 +284,11 @@ def keys():
         if not m["result"].get("can_post_messages"): raise Refused("the bot is not an admin that can post in the channel")
         return "@" + me["result"]["username"] + " can post"
     def igk(): u = ig_me(cfg); return f"@{cfg['instagram_account']}, posts used today: " + str(ig("GET", f"{u}/content_publishing_limit", fields="quota_usage").get("data", [{}])[0].get("quota_usage"))
-    for n, f in (("telegram", tg), ("instagram", igk), ("youtube", lambda: "@" + cfg["youtube_handle"] if yt_channel(cfg) else "")):
+    def ytk():
+        yt_channel(cfg); may = _yt["may"].split()
+        if not any(x.rsplit("/", 1)[1] in ("youtube", "youtube.upload", "youtube.force-ssl") for x in may if "/" in x): raise Refused(f"the YouTube key may not upload: {' '.join(may)}")
+        return f"@{cfg['youtube_handle']}, channel {cfg.get('youtube_channel_id')}, may upload ({', '.join(x.rsplit('/', 1)[-1] for x in may)})"
+    for n, f in (("telegram", tg), ("instagram", igk), ("youtube", ytk)):
         if not has_key(n): log("NOT YET", n, "has no key; it is left out until it has one"); continue
         try: log("OK  ", n, f())
         except Exception as e: bad = 1; log("FAIL", n, e)
