@@ -1,1 +1,16 @@
-{}
+{
+ "day01-quiz": {
+  "instagram": {
+   "post": "by hand, 25 Dec 00:20",
+   "status": "done"
+  },
+  "telegram": {
+   "post": "by hand, 25 Dec 00:29",
+   "status": "done"
+  },
+  "youtube": {
+   "post": "3dqtRemEPAg",
+   "status": "done"
+  }
+ }
+}
