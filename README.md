@@ -1,1 +1,17 @@
-# govtexamprep-posts
+# Govt Exam Prep posts
+
+Posts for [govtexamprep.mypixelogs.com](https://govtexamprep.mypixelogs.com) on Telegram, Instagram and YouTube: 8 AM quiz, 1 PM answers, 8 PM tricky question (India time).
+
+- `posts/` holds each post: cards, video and captions (`posts.json`).
+- `approved.json` lists the posts that may go out. A post that changes after approval is held back.
+- `config.json` has the main switch, `"live"`. While it is `false`, nothing is posted.
+- `state/posted.json` records what went out, so nothing is posted twice.
+- **Actions > Post** runs by itself at each slot. **Actions > Test (posts nothing)** checks the keys and every post.
+
+Before each post, the files are compared with the approved ones and the question is compared with the live site. If anything differs, the post is held back and an issue is opened here.
+
+Keys are only in **Settings > Secrets and variables > Actions**. The renewed Instagram key in `state/` is locked with the key from there.
+
+**To stop all posting at once:** Actions > Post > ⋯ > Disable workflow.
+
+Music in the videos: own tunes, played with the Fluid R3 GM sound set (MIT licence, © 2000-2002, 2008 Frank Wen).

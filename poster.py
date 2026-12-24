@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""Posts each approved item once to Telegram, Instagram and YouTube at its time.
+
+  poster.py run      post what is due (does nothing unless config.json says "live": true)
+  poster.py keys     check the five keys; posts nothing
+  poster.py check    check every file and question of every post; posts nothing
+  poster.py approve FROM TO   (used by hand) mark the posts of those days as approved, exactly as they are now
+
+Order for every post: check the files, check the question against the live site, write "sending" to state/posted.json and push it,
+post, write "done". A post marked "sending" is never sent again until the site itself shows that it is not there.
+"""
+import datetime as dt, hashlib, json, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, uuid
+ROOT = os.environ.get("POSTER_ROOT") or os.path.dirname(os.path.abspath(__file__))
+E = os.environ.get
+TG = E("TG_API", "https://api.telegram.org"); IG = E("IG_API", "https://graph.instagram.com"); IGV = E("IG_VERSION", "v26.0")
+YT = E("YT_API", "https://www.googleapis.com"); GT = E("GOOGLE_TOKEN", "https://oauth2.googleapis.com/token"); SITE = E("SITE", "https://govtexamprep.mypixelogs.com")
+PLATFORMS = ("telegram", "instagram", "youtube")
+WAIT = float(E("WAIT_SCALE", "1"))          # tests set this to 0
+LATE = dt.timedelta(hours=3)                # after this a missed post is skipped and reported
+LEAD = dt.timedelta(minutes=40)             # a run may start this early and wait
+SECRETS = [E(k) for k in ("TELEGRAM_BOT_TOKEN", "INSTAGRAM_TOKEN", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN", "GITHUB_TOKEN") if E(k)]
+
+class Refused(Exception): "The site clearly did not post it. Safe to try again."
+class Unsure(Exception): "It may or may not have been posted. Never send again without looking."
+class Bad(Exception): "The post itself is not right. Do not post it."
+
+def clean(s):
+    s = str(s)
+    for k in SECRETS: s = s.replace(k, "***")
+    return re.sub(r"(access_token|refresh_token|client_secret)=[^&\s\"']+", r"\1=***", s)[:600]
+def log(*a): print(clean(" ".join(map(str, a))), flush=True)
+def now(): return dt.datetime.fromisoformat(E("FAKE_NOW")) if E("FAKE_NOW") else dt.datetime.now(dt.timezone.utc)
+def path(*a): return os.path.join(ROOT, *a)
+def load(f): return json.load(open(path(f), encoding="utf-8"))
+def dump(f, x):
+    t = path(f) + ".tmp"
+    with open(t, "w", encoding="utf-8") as h: json.dump(x, h, ensure_ascii=False, indent=1, sort_keys=True); h.write("\n")
+    os.replace(t, path(f))
+def posts_list(): return load("posts/posts.json") if os.path.exists(path("posts/posts.json")) else []
+def sha(b): return hashlib.sha256(b).hexdigest()
+def digest(p): return sha(json.dumps(p, ensure_ascii=False, sort_keys=True).encode())
+def pause(s): time.sleep(s * WAIT)
+
+def http(method, url, data=None, headers=None, timeout=90, raw=False):
+    """Returns (status, headers, body). Raises Unsure when no clear answer came back."""
+    if isinstance(data, dict): data = urllib.parse.urlencode(data).encode()
+    req = urllib.request.Request(url, data=data, method=method, headers={"User-Agent": "govtexamprep-poster", **(headers or {})})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r: s, h, b = r.status, r.headers, r.read()
+    except urllib.error.HTTPError as e: s, h, b = e.code, e.headers, e.read()
+    except Exception as e: raise Unsure(f"no answer from {urllib.parse.urlsplit(url).netloc}: {type(e).__name__}")
+    if raw: return s, h, b
+    try: j = json.loads(b or b"{}")
+    except ValueError: j = {"error": b[:200].decode("utf-8", "replace")}
+    return s, h, j
+def get_safe(method, url, data=None, headers=None, tries=3):
+    """For calls that publish nothing, so they can be repeated."""
+    for k in range(tries):
+        try:
+            s, h, j = http(method, url, data, headers)
+            if s < 400: return h, j
+            err = f"{s} {j}"
+            if s < 500 and s != 429: break
+        except Unsure as e: err = str(e)
+        pause(10 * (k + 1))
+    raise Refused(clean(err))
+
+# ---------- Telegram ----------
+def tg_token():
+    if not E("TELEGRAM_BOT_TOKEN"): raise Refused("TELEGRAM_BOT_TOKEN is missing in the repository's secrets")
+    return E("TELEGRAM_BOT_TOKEN")
+def multipart(fields, files):
+    b = uuid.uuid4().hex; out = b""
+    for k, v in fields.items(): out += f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+    for k, f in files.items(): out += f'--{b}\r\nContent-Disposition: form-data; name="{k}"; filename="{k}.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'.encode() + open(f, "rb").read() + b"\r\n"
+    return out + f"--{b}--\r\n".encode(), {"Content-Type": f"multipart/form-data; boundary={b}"}
+def post_telegram(p, cfg):
+    t = tg_token(); fs = [path("posts", p["id"], f) for f in p["images"]]; chat = cfg["telegram_channel"]
+    if len(fs) == 1: m, (d, h) = "sendPhoto", multipart({"chat_id": chat, "caption": p["telegram"]}, {"photo": fs[0]})
+    else:
+        media = [{"type": "photo", "media": f"attach://p{i}", **({"caption": p["telegram"]} if i == 0 else {})} for i in range(len(fs))]
+        m, (d, h) = "sendMediaGroup", multipart({"chat_id": chat, "media": json.dumps(media, ensure_ascii=False)}, {f"p{i}": f for i, f in enumerate(fs)})
+    s, _, j = http("POST", f"{TG}/bot{t}/{m}", d, h, 180)
+    if j.get("ok"): r = j["result"]; return str((r[0] if isinstance(r, list) else r)["message_id"])
+    if s >= 500: raise Unsure(f"Telegram answered {s}")
+    raise Refused(f"Telegram: {j.get('description', s)}")
+def find_telegram(p, cfg): return None     # a bot cannot read a channel back
+
+# ---------- Instagram ----------
+ENC = "state/instagram-token.enc"
+def ssl(args, data): return subprocess.run(["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-iter", "300000", "-md", "sha256", "-a", "-pass", "env:INSTAGRAM_TOKEN", *args], input=data, capture_output=True)
+def ig_token():
+    """The key lasts 60 days. The renewed one is kept in the repository, locked with the key from the secrets."""
+    if not E("INSTAGRAM_TOKEN"): raise Refused("INSTAGRAM_TOKEN is missing in the repository's secrets")
+    if os.path.exists(path(ENC)):
+        r = ssl(["-d"], open(path(ENC), "rb").read())
+        if r.returncode == 0 and r.stdout.startswith(b"tok1:"):
+            t = r.stdout[5:].decode().strip(); SECRETS.append(t); print(f"::add-mask::{t}") if E("GITHUB_ACTIONS") else None; return t
+    return E("INSTAGRAM_TOKEN")
+def ig_renew(state):
+    last = state.get("_instagram_renewed"); t0 = state.setdefault("_instagram_first_seen", now().isoformat())
+    if now() - dt.datetime.fromisoformat(last or t0) < dt.timedelta(days=7): return
+    _, j = get_safe("GET", f"{IG}/refresh_access_token?" + urllib.parse.urlencode({"grant_type": "ig_refresh_token", "access_token": ig_token()}))
+    SECRETS.append(j["access_token"]); print(f"::add-mask::{j['access_token']}") if E("GITHUB_ACTIONS") else None
+    r = ssl(["-salt"], b"tok1:" + j["access_token"].encode()); assert r.returncode == 0, "openssl failed"
+    open(path(ENC), "wb").write(r.stdout); state["_instagram_renewed"] = now().isoformat(); log("Instagram key renewed, days left:", j.get("expires_in", 0) // 86400)
+def ig(method, ep, **kw):
+    a = {"Authorization": f"Bearer {ig_token()}"}
+    if method == "GET": return get_safe("GET", f"{IG}/{IGV}/{ep}" + ("?" + urllib.parse.urlencode(kw) if kw else ""), None, a)[1]
+    return get_safe("POST", f"{IG}/{IGV}/{ep}", kw, a)[1]
+def ig_me(cfg):
+    m = ig("GET", "me", fields="user_id,username"); m = m.get("data", [m])[0]
+    if m["username"] != cfg["instagram_account"]: raise Refused(f"the Instagram key is for @{m['username']}, not @{cfg['instagram_account']}")
+    return m["user_id"]
+def public(p, f, cfg):
+    """The picture's public address, after checking that it really serves this exact file."""
+    u = f"{cfg['media_base'].rstrip('/')}/posts/{p['id']}/{f}"; want = {"jpg": "image/jpeg", "mp4": "video/mp4"}[f.rsplit(".", 1)[1]]
+    for k in range(4):
+        try:
+            s, h, b = http("GET", u, raw=True)
+            if s == 200 and sha(b) == p["sha256"][f] and h.get("Content-Type", "").split(";")[0] == want: return u
+            err = f"{s} {h.get('Content-Type')}"
+        except Unsure as e: err = str(e)
+        pause(20)
+    raise Refused(f"public address of {f} is not right: {err}")
+def ig_ready(cid):
+    for _ in range(60):
+        st = ig("GET", cid, fields="status_code,status")
+        if st.get("status_code") == "FINISHED": return cid
+        if st.get("status_code") in ("ERROR", "EXPIRED"): raise Refused(f"Instagram could not read the file: {st.get('status')}")
+        pause(5)
+    raise Refused("Instagram took too long to read the file")
+def post_instagram(p, cfg):
+    me = ig_me(cfg)
+    if p["instagram_as"] == "reel": c = ig("POST", f"{me}/media", media_type="REELS", video_url=public(p, p["video"], cfg), caption=p["instagram"], share_to_feed="true", thumb_offset="3000")["id"]
+    elif len(p["images"]) == 1: c = ig("POST", f"{me}/media", image_url=public(p, p["images"][0], cfg), caption=p["instagram"])["id"]
+    else:
+        kids = [ig("POST", f"{me}/media", image_url=public(p, f, cfg), is_carousel_item="true")["id"] for f in p["images"]]
+        for k in kids: ig_ready(k)
+        c = ig("POST", f"{me}/media", media_type="CAROUSEL", children=",".join(kids), caption=p["instagram"])["id"]
+    ig_ready(c)
+    s, _, j = http("POST", f"{IG}/{IGV}/{me}/media_publish", {"creation_id": c}, {"Authorization": f"Bearer {ig_token()}"}, 120)   # the one step that publishes
+    if s < 400 and j.get("id"): return j["id"]
+    raise Unsure(f"Instagram answered {s}: {j}")    # the next run looks at the account before trying again
+def find_instagram(p, cfg):
+    same = lambda a: re.sub(r"\W+", "", a or "")
+    for m in ig("GET", f"{ig_me(cfg)}/media", fields="id,caption,timestamp", limit="25").get("data", []):
+        if same(m.get("caption")) == same(p["instagram"]): return m["id"]
+    return False
+
+# ---------- YouTube ----------
+_yt = {}
+def yt_auth():
+    if not _yt:
+        d = {k: E("YOUTUBE_" + k.upper()) for k in ("client_id", "client_secret", "refresh_token")}
+        if not all(d.values()): raise Refused("a YOUTUBE_ key is missing in the repository's secrets")
+        _yt["t"] = get_safe("POST", GT, {**d, "grant_type": "refresh_token"})[1]["access_token"]; SECRETS.append(_yt["t"])
+    return {"Authorization": f"Bearer {_yt['t']}"}
+def yt_channel(cfg):
+    _, j = get_safe("GET", f"{YT}/youtube/v3/channels?part=snippet,contentDetails&mine=true", None, yt_auth()); it = j.get("items") or [{}]
+    if it[0].get("snippet", {}).get("customUrl", "").lower().lstrip("@") != cfg["youtube_handle"].lower(): raise Refused(f"the YouTube key is for {it[0].get('snippet', {}).get('customUrl')}, not @{cfg['youtube_handle']}")
+    return it[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+def post_youtube(p, cfg):
+    yt_channel(cfg); v = open(path("posts", p["id"], p["video"]), "rb").read()
+    body = {"snippet": {"title": p["youtube"]["title"], "description": p["youtube"]["description"], "categoryId": "27", "defaultLanguage": "en-IN", "defaultAudioLanguage": "en-IN"},
+            "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False}, "paidProductPlacementDetails": {"hasPaidProductPlacement": False}}
+    h, _ = get_safe("POST", f"{YT}/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status,paidProductPlacementDetails&notifySubscribers={'true' if p['slot'] == 'quiz' else 'false'}",
+        json.dumps(body).encode(), {**yt_auth(), "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": "video/mp4", "X-Upload-Content-Length": str(len(v))})
+    s, _, j = http("PUT", h["Location"], v, {**yt_auth(), "Content-Type": "video/mp4"}, 300)   # the one step that publishes
+    if s < 300 and j.get("id"):
+        if j.get("status", {}).get("privacyStatus") != "public": log("::warning::YouTube kept the video", j.get("status"))
+        return j["id"]
+    raise Unsure(f"YouTube answered {s}: {j}")
+def find_youtube(p, cfg):
+    _, j = get_safe("GET", f"{YT}/youtube/v3/playlistItems?part=snippet&maxResults=25&playlistId=" + yt_channel(cfg), None, yt_auth())
+    return next((i["snippet"]["resourceId"]["videoId"] for i in j.get("items", []) if i["snippet"]["title"].strip() == p["youtube"]["title"].strip()), False)
+
+SEND = dict(telegram=post_telegram, instagram=post_instagram, youtube=post_youtube); FIND = dict(telegram=find_telegram, instagram=find_instagram, youtube=find_youtube)
+
+# ---------- checks ----------
+def check_files(p):
+    for f in p["images"] + [p["video"]]:
+        if sha(open(path("posts", p["id"], f), "rb").read()) != p["sha256"][f]: raise Bad(f"{f} is not the approved file")
+    for q in p["questions"]:
+        a = q["shown"]["ABCD".index(q["answer"])]
+        if a != re.sub(r"^\([A-D]\) ", "", q["a"]) and a != q["a"]: raise Bad(f"question {q['id']}: the shown answer is not the bank's answer")
+        if p["slot"] in ("answers", "answer") and f"({q['answer']}) {a}" not in p["telegram"]: raise Bad(f"question {q['id']}: the caption gives another answer")
+_pool = {}
+def check_live(p):
+    """The question must still be on the site, with the same words, options and answer. If it was corrected or taken down, don't post it."""
+    for q in p["questions"]:
+        if q["file"] not in _pool: _pool[q["file"]] = {u["id"]: u for u in get_safe("GET", f"{SITE}/pool/{q['file']}.json", tries=4)[1]}
+        u = _pool[q["file"]].get(q["id"])
+        if not u: raise Bad(f"question {q['id']} is no longer on the site")
+        x = u["qs"][0]
+        if (x["q"], x["o"], x["o"][x["a"]], x["w"]) != (q["q"], q["o"], q["a"], q["w"]): raise Bad(f"question {q['id']} was changed on the site")
+
+# ---------- running ----------
+def push(msg):
+    if E("NO_GIT"): return
+    g = lambda *a: subprocess.run(["git", "-C", ROOT, *a], capture_output=True, text=True)
+    g("add", "state"); 
+    if g("diff", "--cached", "--quiet").returncode == 0: return
+    g("commit", "-m", msg)
+    for k in range(4):
+        r = g("push")
+        if r.returncode == 0: return
+        g("pull", "--rebase"); pause(5 * (k + 1))
+    raise RuntimeError("could not save the record of what was posted, so nothing more is sent: " + clean(r.stderr))
+def report(problems):
+    text = "\n".join("- " + clean(x) for x in problems); log("PROBLEMS\n" + text)
+    if E("GITHUB_TOKEN") and E("GITHUB_REPOSITORY") and not E("NO_GIT"):
+        repo = E("GITHUB_REPOSITORY"); body = {"title": f"Posting problem, {now().astimezone(IST):%d %b %H:%M}", "body": f"@{repo.split('/')[0]}\n\n{text}\n\nThe posts named here were held back. The others go on as planned."}
+        try: http("POST", f"https://api.github.com/repos/{repo}/issues", json.dumps(body).encode(), {"Authorization": f"Bearer {E('GITHUB_TOKEN')}", "Accept": "application/vnd.github+json"})
+        except Exception as e: log("could not open an issue:", e)
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+def run():
+    cfg, posts, state = load("config.json"), posts_list(), load("state/posted.json"); problems = []
+    if cfg.get("live") is not True: log("Posting is switched off in config.json. Nothing sent."); return 0
+    approved = load("approved.json"); t = now()
+    due = [p for p in posts if t - LATE <= dt.datetime.fromisoformat(p["at"]) <= t + LEAD]
+    for p in posts:   # anything whose time has fully passed without being sent is reported once
+        if dt.datetime.fromisoformat(p["at"]) < t - LATE and dt.datetime.fromisoformat(p["at"]) > dt.datetime.fromisoformat(cfg["start"]):
+            for pf in cfg["platforms"]:
+                s = state.setdefault(p["id"], {}).get(pf, {})
+                if s.get("status") in ("done", "held", "missed"): continue
+                state[p["id"]][pf] = {**s, "status": "missed"}; problems.append(f"{p['id']} did not go out on {pf} ({s.get('error', 'no run at its time')})")
+    if "instagram" in cfg["platforms"]:
+        try: ig_renew(state)
+        except Exception as e: problems.append(f"Instagram key could not be renewed: {e}")
+    for p in due:
+        if dt.datetime.fromisoformat(p["at"]) < dt.datetime.fromisoformat(cfg["start"]): continue
+        st = state.setdefault(p["id"], {}); todo = [pf for pf in cfg["platforms"] if st.get(pf, {}).get("status") not in ("done", "held", "missed")]
+        if not todo: continue
+        if approved.get(p["id"]) != digest(p): problems.append(f"{p['id']} is not approved as it stands now, so it was held back"); [st.__setitem__(pf, {"status": "held", "error": "not approved"}) for pf in todo]; continue
+        try: check_files(p); check_live(p)
+        except Bad as e: problems.append(f"{p['id']}: {e}"); [st.__setitem__(pf, {"status": "held", "error": clean(e)}) for pf in todo]; continue
+        except Refused as e: problems.append(f"{p['id']}: the site could not be read for the last check, will try again: {e}"); continue
+        wait = (dt.datetime.fromisoformat(p["at"]) - now()).total_seconds()
+        if wait > 0: log(f"{p['id']}: waiting {int(wait // 60)} min"); pause(wait)
+        for pf in todo:
+            s = st.get(pf, {})
+            miss = [n for n in p["needs"] if state.get(n, {}).get(pf, {}).get("status") != "done"]
+            if miss: st[pf] = {"status": "held", "error": f"its question {', '.join(miss)} was not posted on {pf}"}; problems.append(f"{p['id']} on {pf}: {st[pf]['error']}"); continue
+            try:
+                if s.get("status") == "sending":   # an earlier run stopped halfway: look before doing anything
+                    f = FIND[pf](p, cfg)
+                    if f: st[pf] = {**s, "status": "done", "post": f, "found": True}; push(f"{p['id']} {pf}: already there"); continue
+                    if f is None: st[pf] = {**s, "status": "held", "error": "an earlier run stopped halfway; check the channel by hand"}; problems.append(f"{p['id']} on {pf}: {st[pf]['error']}"); continue
+                if s.get("tries", 0) >= 4: st[pf] = {**s, "status": "held"}; problems.append(f"{p['id']} on {pf}: stopped after 4 tries"); continue
+                st[pf] = {"status": "sending", "tries": s.get("tries", 0) + 1, "at": now().isoformat()}; dump("state/posted.json", state); push(f"{p['id']} {pf}: sending")
+                got = SEND[pf](p, cfg); st[pf] = {**st[pf], "status": "done", "post": got}; log(p["id"], pf, "done", got)
+            except Refused as e: st[pf] = {**st.get(pf, {}), "status": "refused", "error": clean(e)}; problems.append(f"{p['id']} on {pf}: {e}")
+            except Unsure as e: st[pf] = {**st.get(pf, {}), "status": "sending", "error": clean(e)}; problems.append(f"{p['id']} on {pf}: {e}. It is not sent again until the next run has looked.")
+            dump("state/posted.json", state); push(f"{p['id']} {pf}: {st[pf]['status']}")
+    dump("state/posted.json", state); push("record")
+    if problems: report(problems); return 1
+    log("All good."); return 0
+def keys():
+    cfg = load("config.json"); bad = 0
+    def tg():
+        t = tg_token(); _, me = get_safe("GET", f"{TG}/bot{t}/getMe"); _, m = get_safe("GET", f"{TG}/bot{t}/getChatMember?" + urllib.parse.urlencode({"chat_id": cfg["telegram_channel"], "user_id": me["result"]["id"]}))
+        if not m["result"].get("can_post_messages"): raise Refused("the bot is not an admin that can post in the channel")
+        return "@" + me["result"]["username"] + " can post"
+    def igk(): u = ig_me(cfg); return f"@{cfg['instagram_account']}, posts used today: " + str(ig("GET", f"{u}/content_publishing_limit", fields="quota_usage").get("data", [{}])[0].get("quota_usage"))
+    for n, f in (("telegram", tg), ("instagram", igk), ("youtube", lambda: "@" + cfg["youtube_handle"] if yt_channel(cfg) else "")):
+        try: log("OK  ", n, f())
+        except Exception as e: bad = 1; log("FAIL", n, e)
+    log("Nothing was posted."); return bad
+def check():
+    bad = 0; ap = load("approved.json"); posts = posts_list()
+    for p in posts:
+        try: check_files(p); check_live(p)
+        except Exception as e: bad += 1; log("FAIL", p["id"], e)
+    log(f"{len(posts)} posts, {bad} with a problem, {sum(ap.get(p['id']) == digest(p) for p in posts)} approved. Nothing was posted."); return bool(bad)
+def approve(a, b):
+    ap = load("approved.json"); n = 0
+    for p in posts_list():
+        if int(a) <= p["day"] <= int(b): check_files(p); ap[p["id"]] = digest(p); n += 1
+    dump("approved.json", ap); log(n, "posts approved"); return 0
+if __name__ == "__main__":
+    c = sys.argv[1] if len(sys.argv) > 1 else "check"; sys.exit({"run": run, "keys": keys, "check": check, "approve": approve}[c](*sys.argv[2:]))
