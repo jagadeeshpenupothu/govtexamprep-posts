@@ -18,6 +18,13 @@
    "status": "done"
   }
  },
+ "day01-tricky": {
+  "telegram": {
+   "at": "2026-12-25T14:30:00.000423+00:00",
+   "status": "sending",
+   "tries": 1
+  }
+ },
  "day01-welcome": {
   "instagram": {
    "at": "2026-12-25T07:30:05.821852+00:00",
