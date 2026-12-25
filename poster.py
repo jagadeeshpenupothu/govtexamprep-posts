@@ -309,8 +309,8 @@ def keys():
         if not m["result"].get("can_post_messages"): raise Refused("the bot is not an admin that can post in the channel")
         return "@" + me["result"]["username"] + " can post"
     def igk():
-        org, ch = buffer_channel(cfg); p = next(p for p in posts_list() if p["images"]); buffer_upload(path("posts", p["id"], p["images"][0]), org)
-        waiting = buffer_find(p, cfg)   # reads the list of posts, as is done before every post
+        org, ch = buffer_channel(cfg); p = next(p for p in posts_list() if p["images"] and p["instagram"].count("#") <= 5); buffer_upload(path("posts", p["id"], p["images"][0]), org)
+        buffer_find(p, cfg)   # reads the list of posts, as is done before every post
         try:   # the words this program uses must be the ones Buffer knows
             for t, names in (("CreatePostInput", "channelId text schedulingType mode assets metadata"), ("InstagramPostMetadataInput", "type shouldShareToFeed"), ("VideoMetadataInput", "thumbnailOffset"), ("Post", "id text status externalLink error")):
                 x = buffer_ask("query($n: String!) { __type(name: $n) { inputFields { name type { kind } defaultValue } fields { name } } }", n=t)["__type"] or {}; have = x.get("inputFields") or x.get("fields") or []; miss = set(names.split()) - {k["name"] for k in have}
