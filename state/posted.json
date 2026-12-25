@@ -21,7 +21,8 @@
  "day01-welcome": {
   "telegram": {
    "at": "2026-12-25T07:30:00.000327+00:00",
-   "status": "sending",
+   "post": "3",
+   "status": "done",
    "tries": 1
   }
  }
