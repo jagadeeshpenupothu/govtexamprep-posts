@@ -21,7 +21,8 @@
  "day01-tricky": {
   "instagram": {
    "at": "2026-12-25T14:30:05.423573+00:00",
-   "status": "sending",
+   "post": "https://www.instagram.com/reel/DhX_yY_BIGb/",
+   "status": "done",
    "tries": 1
   },
   "telegram": {
