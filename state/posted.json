@@ -17,5 +17,12 @@
    "post": "3dqtRemEPAg",
    "status": "done"
   }
+ },
+ "day01-welcome": {
+  "telegram": {
+   "at": "2026-12-25T07:30:00.000327+00:00",
+   "status": "sending",
+   "tries": 1
+  }
  }
 }
