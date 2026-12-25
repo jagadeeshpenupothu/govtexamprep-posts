@@ -21,7 +21,8 @@
  "day01-tricky": {
   "telegram": {
    "at": "2026-12-25T14:30:00.000423+00:00",
-   "status": "sending",
+   "post": "7",
+   "status": "done",
    "tries": 1
   }
  },
