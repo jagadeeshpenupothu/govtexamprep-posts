@@ -30,6 +30,11 @@
    "post": "7",
    "status": "done",
    "tries": 1
+  },
+  "youtube": {
+   "at": "2026-12-25T14:32:08.987777+00:00",
+   "status": "sending",
+   "tries": 1
   }
  },
  "day01-welcome": {
