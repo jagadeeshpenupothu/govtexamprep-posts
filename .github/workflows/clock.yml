@@ -1,0 +1,42 @@
+name: Clock
+run-name: Clock ${{ inputs.hand || 'a' }}
+# Two runs, a and b, side by side: each waits, starts Post near a slot, then starts itself again. To stop: Actions > Clock > Disable workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      hand: { type: choice, options: [a, b], default: a }
+permissions:
+  actions: write
+  contents: read
+concurrency:
+  group: clock-${{ inputs.hand || 'a' }}
+  cancel-in-progress: false
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  HAND: ${{ inputs.hand || 'a' }}
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      wait: ${{ steps.plan.outputs.wait }}
+      at: ${{ steps.plan.outputs.at }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, sparse-checkout: clock.py, sparse-checkout-cone-mode: false }
+      - id: plan
+        run: python3 clock.py plan
+      - if: steps.plan.outputs.post == 'true'
+        run: for k in 1 2 3 4 5; do gh workflow run post.yml --ref main && exit 0; sleep 30; done; exit 1
+  wait:
+    needs: look
+    if: always() && needs.look.outputs.wait != '' && needs.look.outputs.wait != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: wait-${{ needs.look.outputs.wait }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, sparse-checkout: clock.py, sparse-checkout-cone-mode: false }
+      - run: python3 clock.py waited ${{ needs.look.outputs.at }} ${{ needs.look.outputs.wait }}
+      - run: for k in 1 2 3 4 5; do gh workflow run clock.yml --ref main -f hand=$HAND && exit 0; sleep 30; done; exit 1
