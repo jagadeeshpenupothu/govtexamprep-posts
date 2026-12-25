@@ -31,6 +31,7 @@ class H(BaseHTTPRequestHandler):
                 if m.get("up") == "refuse": return s.out(403, {"message": "missing scope"})
                 i = f"as{len(N.containers)}"; N.containers[i] = (meta["filename"], body); return s.out(201, {"id": i, "status": m.get("asset", "ready"), "size": len(body)})
             j = json.loads(body); q, v = j["query"], j["variables"]; ok = lambda x: s.out(200, {"data": x}); node = lambda k: {"id": f"p{k}", **{a: N.instagram[k].get(a) for a in ("text", "status", "externalLink", "error")}}
+            if "__type" in q: return s.out(200, {"errors": [{"message": "introspection is off", "extensions": {"code": "GRAPHQL_VALIDATION_FAILED"}}]})
             if "organizations" in q: return ok({"account": {"organizations": [{"id": "org0"}, {"id": "org1"}]}})
             if "channels(" in q: return ok({"channels": [] if v["o"] == "org0" else [{"id": "chX", "name": "mypixelogs", "service": "instagram", "type": "business"}, {"id": "chY", "name": N.ig_name, "service": "instagram", "type": "business", "isDisconnected": m.get("cut", False), "isLocked": False}]})
             if "assets(" in q: return ok({"assets": {"edges": [{"node": {"id": v["i"][0], "status": "ready"}}]}})
