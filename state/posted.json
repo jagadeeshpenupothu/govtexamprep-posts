@@ -61,7 +61,8 @@
  "day02-answers": {
   "instagram": {
    "at": "2026-12-26T07:30:06.123983+00:00",
-   "status": "sending",
+   "post": "https://www.instagram.com/p/DhZ0nF8FkPy/",
+   "status": "done",
    "tries": 1
   },
   "telegram": {
