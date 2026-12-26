@@ -61,7 +61,8 @@
  "day02-quiz": {
   "instagram": {
    "at": "2026-12-26T02:30:04.929543+00:00",
-   "status": "sending",
+   "post": "https://www.instagram.com/p/DhZSIW3l5dm/",
+   "status": "done",
    "tries": 1
   },
   "telegram": {
