@@ -61,7 +61,8 @@
  "day02-quiz": {
   "telegram": {
    "at": "2026-12-26T02:30:00.000420+00:00",
-   "status": "sending",
+   "post": "8",
+   "status": "done",
    "tries": 1
   }
  }
