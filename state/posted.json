@@ -121,7 +121,8 @@
  "day03-answers": {
   "telegram": {
    "at": "2026-12-27T07:30:00.000432+00:00",
-   "status": "sending",
+   "post": "17",
+   "status": "done",
    "tries": 1
   }
  },
