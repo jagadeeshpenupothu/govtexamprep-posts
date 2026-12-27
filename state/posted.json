@@ -130,6 +130,11 @@
    "post": "17",
    "status": "done",
    "tries": 1
+  },
+  "youtube": {
+   "at": "2026-12-27T07:33:40.209462+00:00",
+   "status": "sending",
+   "tries": 1
   }
  },
  "day03-quiz": {
