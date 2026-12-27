@@ -133,7 +133,8 @@
   },
   "youtube": {
    "at": "2026-12-27T02:30:44.626331+00:00",
-   "status": "sending",
+   "post": "2vZBxnXxRHs",
+   "status": "done",
    "tries": 1
   }
  }
