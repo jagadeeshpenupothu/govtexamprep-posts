@@ -224,7 +224,8 @@ def check_live(p):
         u = _pool[q["file"]].get(q["id"])
         if not u: raise Bad(f"question {q['id']} is no longer on the site")
         x = u["qs"][0]
-        if (x["q"], x["o"], x["o"][x["a"]], x["w"]) != (q["q"], q["o"], q["a"], q["w"]): raise Bad(f"question {q['id']} was changed on the site")
+        # the site may list the same options in another order; the words, the set of options, the right answer and its reason must all be the same
+        if (x["q"], sorted(x["o"]), x["o"][x["a"]], x["w"]) != (q["q"], sorted(q["o"]), q["a"], q["w"]): raise Bad(f"question {q['id']} was changed on the site")
 
 # ---------- running ----------
 def push(msg):
