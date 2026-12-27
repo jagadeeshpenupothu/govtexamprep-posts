@@ -121,7 +121,8 @@
  "day03-answers": {
   "instagram": {
    "at": "2026-12-27T07:30:06.043980+00:00",
-   "status": "sending",
+   "post": "https://www.instagram.com/p/DhcZY0qliYM/",
+   "status": "done",
    "tries": 1
   },
   "telegram": {
