@@ -121,7 +121,8 @@
  "day03-quiz": {
   "instagram": {
    "at": "2026-12-27T02:30:05.300521+00:00",
-   "status": "sending",
+   "post": "https://www.instagram.com/p/Dhb28Kim3vg/",
+   "status": "done",
    "tries": 1
   },
   "telegram": {
