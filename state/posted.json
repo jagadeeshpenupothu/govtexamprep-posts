@@ -157,5 +157,19 @@
    "status": "done",
    "tries": 1
   }
+ },
+ "day03-tricky": {
+  "instagram": {
+   "error": "question db90c740a6 was changed on the site",
+   "status": "held"
+  },
+  "telegram": {
+   "error": "question db90c740a6 was changed on the site",
+   "status": "held"
+  },
+  "youtube": {
+   "error": "question db90c740a6 was changed on the site",
+   "status": "held"
+  }
  }
 }
