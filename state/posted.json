@@ -171,5 +171,12 @@
    "error": "question db90c740a6 was changed on the site",
    "status": "held"
   }
+ },
+ "day04-quiz": {
+  "telegram": {
+   "at": "2026-12-28T02:30:00.000450+00:00",
+   "status": "sending",
+   "tries": 1
+  }
  }
 }
