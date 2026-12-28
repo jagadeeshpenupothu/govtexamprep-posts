@@ -674,16 +674,13 @@
   "images": [
    "1.jpg",
    "2.jpg",
-   "3.jpg",
-   "4.jpg",
-   "5.jpg"
+   "3.jpg"
   ],
   "video": "short.mp4",
-  "seconds": 27.5,
+  "seconds": 13.5,
   "instagram_as": "carousel",
   "needs": [
-   "day04-quiz",
-   "day04-tricky"
+   "day04-quiz"
   ],
   "questions": [
    {
@@ -705,41 +702,19 @@
      "Peacock"
     ],
     "w": "The RBI chose a tiger for its seal in place of the lion seen on an old East India Company coin."
-   },
-   {
-    "id": "483db834ef",
-    "file": "reasoning",
-    "shown": [
-     "East",
-     "West",
-     "South",
-     "North"
-    ],
-    "answer": "B",
-    "q": "A clock is placed so that at 12 o'clock its hour hand points South-East. In which direction will the hour hand point at 4:30?",
-    "a": "West",
-    "o": [
-     "East",
-     "West",
-     "South",
-     "North"
-    ],
-    "w": "At 4:30 the hour hand has turned 4.5 × 30° = 135° clockwise from 12. South-East (135°) + 135° = 270°, which is West."
    }
   ],
-  "telegram": "✅ Day 4 answers\n\nQuiz: (A) Tiger\nTricky question: (B) West\n\nSwipe for the reason behind each one. How many did you get right: 0, 1 or 2? Tell us in the comments.\n\nFree mock tests for your exam: https://govtexamprep.mypixelogs.com/mock/?utm_source=telegram&utm_medium=post&utm_campaign=day5-answers",
-  "instagram": "✅ Day 4 answers\n\nQuiz: (A) Tiger\nTricky question: (B) West\n\nSwipe for the reason behind each one. How many did you get right: 0, 1 or 2? Tell us in the comments.\n\nFree mock tests and daily practice: link in bio (@govtexamprepalerts).\n\n#govtexams #sscexam #bankexam #railwayexam #dailyquiz",
+  "telegram": "✅ Day 4 answer\n\nQuiz: (A) Tiger\n\nSwipe for the reason. Did you get it right? Tell us in the comments.\n\nFree mock tests for your exam: https://govtexamprep.mypixelogs.com/mock/?utm_source=telegram&utm_medium=post&utm_campaign=day5-answers",
+  "instagram": "✅ Day 4 answer\n\nQuiz: (A) Tiger\n\nSwipe for the reason. Did you get it right? Tell us in the comments.\n\nFree mock tests and daily practice: link in bio (@govtexamprepalerts).\n\n#govtexams #sscexam #bankexam #railwayexam #dailyquiz",
   "youtube": {
-   "title": "Day 4 answers: Banking awareness and Direction sense, with the reason",
-   "description": "Answers to Day 4, with the reason for each one.\n\nQuiz: Which animal appears on the seal (emblem) of the Reserve Bank of India?\nAnswer: (A) Tiger\nThe RBI chose a tiger for its seal in place of the lion seen on an old East India Company coin.\n\nTricky question: A clock is placed so that at 12 o'clock its hour hand points South-East. In which direction will the hour hand point at 4:30?\nAnswer: (B) West\nAt 4:30 the hour hand has turned 4.5 × 30° = 135° clockwise from 12. South-East (135°) + 135° = 270°, which is West.\n\nFree mock tests and daily practice for SSC, bank, railway and teaching exams (the tappable link is on our channel page):\nhttps://govtexamprep.mypixelogs.com/?utm_source=youtube&utm_medium=short&utm_campaign=day5-answers\n\n#sscexam #bankexam #railwayexam"
+   "title": "Day 4 answer: Banking awareness, with the reason",
+   "description": "The answer to the Day 4 quiz, with the reason.\n\nQuiz: Which animal appears on the seal (emblem) of the Reserve Bank of India?\nAnswer: (A) Tiger\nThe RBI chose a tiger for its seal in place of the lion seen on an old East India Company coin.\n\nFree mock tests and daily practice for SSC, bank, railway and teaching exams (the tappable link is on our channel page):\nhttps://govtexamprep.mypixelogs.com/?utm_source=youtube&utm_medium=short&utm_campaign=day5-answers\n\n#sscexam #bankexam #railwayexam"
   },
   "sha256": {
-   "1.jpg": "07abcd607543842de4be8150430346a50505d457dfb59db2b2837bf8b3102401",
-   "2.jpg": "c239c62f016b1ed49c588c2e30cc29daac005fee409111b3a3b59077321952ac",
-   "3.jpg": "f093c9e8b8805445c34da6bd96de382e77305017e9717d4166ab7e5275df379d",
-   "4.jpg": "e3ab9b940f0eccda83e1a0bd272e20e3d60417ac8e85e654ee4053a2a868ebd7",
-   "5.jpg": "5e317ca7b841854048a7aa2bef0693c88b9aee0c4f38117d8c6ea0c545538e0d",
-   "short.mp4": "07b717da2f9710cec05ddd891de656f8588221b4ad1c928afb359d8843651e85"
+   "1.jpg": "08a8ab21d69fbb614f254fb3738c78a7e16476b92ed555cd3e957c2c54373924",
+   "2.jpg": "cf972592fbd07c85c04f0741bc02ae54150567f7e9b2de364746352b6d29db86",
+   "3.jpg": "4f9fe66b652d84b37a12b8a0b13fdbc83e9fc8026280cfcdcce5d696ceacb0ee",
+   "short.mp4": "1bd64bf6d9a3cac4c1174e7d8d779c7fbe8e077eafe0f51277dd699bccef59e2"
   }
  },
  {
