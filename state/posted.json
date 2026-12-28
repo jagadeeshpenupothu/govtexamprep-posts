@@ -205,5 +205,19 @@
    "status": "done",
    "tries": 1
   }
+ },
+ "day04-tricky": {
+  "instagram": {
+   "error": "question 483db834ef was changed on the site",
+   "status": "held"
+  },
+  "telegram": {
+   "error": "question 483db834ef was changed on the site",
+   "status": "held"
+  },
+  "youtube": {
+   "error": "question 483db834ef was changed on the site",
+   "status": "held"
+  }
  }
 }
