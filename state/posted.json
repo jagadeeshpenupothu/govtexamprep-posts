@@ -223,7 +223,8 @@
  "day05-quiz": {
   "instagram": {
    "at": "2026-12-29T02:30:11.885147+00:00",
-   "status": "sending",
+   "post": "https://www.instagram.com/p/DhhAh1RFoIm/",
+   "status": "done",
    "tries": 1
   },
   "telegram": {
