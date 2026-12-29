@@ -263,7 +263,8 @@
  "day05-tricky": {
   "instagram": {
    "at": "2026-12-29T14:30:05.200958+00:00",
-   "status": "sending",
+   "post": "https://www.instagram.com/reel/DhiTBxNODpQ/",
+   "status": "done",
    "tries": 1
   },
   "telegram": {
