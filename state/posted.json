@@ -220,6 +220,13 @@
    "status": "held"
   }
  },
+ "day05-answers": {
+  "telegram": {
+   "at": "2026-12-29T07:30:00.000397+00:00",
+   "status": "sending",
+   "tries": 1
+  }
+ },
  "day05-quiz": {
   "instagram": {
    "at": "2026-12-29T02:30:11.885147+00:00",
