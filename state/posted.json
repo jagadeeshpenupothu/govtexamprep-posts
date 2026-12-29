@@ -219,5 +219,12 @@
    "error": "question 483db834ef was changed on the site",
    "status": "held"
   }
+ },
+ "day05-quiz": {
+  "telegram": {
+   "at": "2026-12-29T02:30:00.000493+00:00",
+   "status": "sending",
+   "tries": 1
+  }
  }
 }
