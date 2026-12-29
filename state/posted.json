@@ -259,5 +259,12 @@
    "status": "done",
    "tries": 1
   }
+ },
+ "day05-tricky": {
+  "telegram": {
+   "at": "2026-12-29T14:30:00.000451+00:00",
+   "status": "sending",
+   "tries": 1
+  }
  }
 }
