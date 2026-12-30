@@ -279,5 +279,12 @@
    "status": "done",
    "tries": 1
   }
+ },
+ "day06-quiz": {
+  "telegram": {
+   "at": "2026-12-30T02:30:00.000458+00:00",
+   "status": "sending",
+   "tries": 1
+  }
  }
 }
