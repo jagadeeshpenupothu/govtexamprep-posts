@@ -295,7 +295,8 @@
   },
   "youtube": {
    "at": "2026-12-30T02:30:21.200160+00:00",
-   "status": "sending",
+   "post": "6ZYwz3RchDQ",
+   "status": "done",
    "tries": 1
   }
  }
