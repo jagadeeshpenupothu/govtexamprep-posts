@@ -1429,6 +1429,30 @@
   }
  },
  {
+  "id": "live-2027-01-03",
+  "day": 9,
+  "slot": "live",
+  "at": "2027-01-02T21:00:00+05:30",
+  "images": [
+   "1.jpg"
+  ],
+  "video": "short.mp4",
+  "seconds": 15.5,
+  "instagram_as": "reel",
+  "needs": [],
+  "questions": [],
+  "telegram": "🔔 Free live mock this Sunday, January 3\n\nSSC CGL, IBPS PO and RRB NTPC. No login needed.\n\n• Opens at 12 AM on Sunday, India time, and stays open all day\n• 100 questions: 60 minutes for SSC CGL and IBPS PO, 90 minutes for RRB NTPC\n• Most questions are in English\n\nStart here on Sunday: https://govtexamprep.mypixelogs.com/live/?utm_source=telegram-live",
+  "instagram": "🔔 Free live mock this Sunday, January 3\n\nSSC CGL, IBPS PO and RRB NTPC. No login needed.\n\n• Opens at 12 AM on Sunday, India time, and stays open all day\n• 100 questions: 60 minutes for SSC CGL and IBPS PO, 90 minutes for RRB NTPC\n• Most questions are in English\n\nTo start: tap our name (@govtexamprepalerts), then tap the link on our profile.\n\n#govtexams #ssccgl #ibpspo #rrbntpc #mocktest",
+  "youtube": {
+   "title": "Free live mock this Sunday, January 3: SSC CGL, IBPS PO, RRB NTPC",
+   "description": "🔔 Free live mock this Sunday, January 3\n\nSSC CGL, IBPS PO and RRB NTPC. No login needed.\n\n• Opens at 12 AM on Sunday, India time, and stays open all day\n• 100 questions: 60 minutes for SSC CGL and IBPS PO, 90 minutes for RRB NTPC\n• Most questions are in English\n\nTo start: tap our channel name, then tap the link on our channel page.\nOr type this in your browser: govtexamprep.mypixelogs.com/live\n\n#ssccgl #ibpspo #rrbntpc"
+  },
+  "sha256": {
+   "1.jpg": "5fc26ed7f3dbf7499011362532da267dd5b1e14ea469fed27206624e2b2cd8bd",
+   "short.mp4": "515698868b7e5a678b7cde04a31728cfded41409b8038677305a9e7b7838074a"
+  }
+ },
+ {
   "id": "day10-quiz",
   "day": 10,
   "slot": "quiz",
