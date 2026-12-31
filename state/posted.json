@@ -340,6 +340,13 @@
    "tries": 1
   }
  },
+ "day07-answers": {
+  "telegram": {
+   "at": "2026-12-31T07:30:00.000389+00:00",
+   "status": "sending",
+   "tries": 1
+  }
+ },
  "day07-quiz": {
   "instagram": {
    "at": "2026-12-31T02:30:04.202884+00:00",
