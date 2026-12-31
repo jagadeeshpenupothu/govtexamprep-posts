@@ -383,7 +383,8 @@
  "day07-tricky": {
   "instagram": {
    "at": "2026-12-31T14:30:05.681435+00:00",
-   "status": "sending",
+   "post": "https://www.instagram.com/reel/DhnciWouUcE/",
+   "status": "done",
    "tries": 1
   },
   "telegram": {
