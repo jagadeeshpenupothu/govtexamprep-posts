@@ -157,6 +157,22 @@ class T(unittest.TestCase):
     def test_five_hashtags(s):
         s.edit("posts/posts.json", lambda p: p[0].update(instagram="cap\n\n#a #b #c #d #e #dailyquiz")); s.run_("approve", "1", "1"); s.assertEqual(s.run_("check"), 1); s.run_("run"); s.assertEqual(s.n(), (1, 0, 1)); s.assertEqual(s.st("a-quiz", "instagram")["status"], "held")
         reset(); s.edit("state/posted.json", lambda x: x.clear()); s.edit("config.json", lambda c: c.update(instagram_leave_out="#dailyquiz")); s.assertEqual(s.run_("check"), 0); s.run_("run"); s.assertEqual(N.instagram[0]["text"], "cap\n\n#a #b #c #d #e")
+    def quiz_as_video(s): s.edit("posts/posts.json", lambda p: p[0].update(instagram_as="reel")); s.run_("approve", "1", "1")
+    def test_quiz_as_video(s):
+        s.quiz_as_video(); s.assertEqual(s.run_("run"), 0); [s.run_("run", now="2027-01-05T09:11:00" + IST) for _ in range(2)]; s.assertEqual(s.n(), (1, 1, 1)); x = N.instagram[0]
+        s.assertEqual((x["metadata"]["instagram"]["type"], [list(a) for a in x["assets"]]), ("reel", [["video"]])); s.assertEqual(N.containers[x["assets"][0]["video"]["id"]], ("short.mp4", b"a-quizshort.mp4" * 9)); s.assertEqual([k for k, _ in N.telegram], ["sendPhoto"])
+    def test_quiz_video_that_fails_never_becomes_a_second_post(s):
+        for mode, value, on_instagram in (("up", "refuse", 0), ("ig", "refuse", 0), ("ig", "error", 1), ("ig", "500", 1)):
+            reset(); make(); s.quiz_as_video(); N.mode[mode] = value
+            for _ in range(6): s.run_("run")
+            s.assertEqual(s.n(), (1, on_instagram, 1)); s.assertFalse([a for c in N.instagram for a in c["assets"] if "image" in a])
+            s.assertEqual(s.st("a-quiz", "instagram")["status"], "done" if value == "500" else "held")
+    def test_picture_already_there_so_no_video(s):
+        s.run_("run"); s.edit("state/posted.json", lambda x: [x["a-quiz"].pop("instagram")]); s.quiz_as_video(); s.run_("run"); s.assertEqual(s.n(), (1, 1, 1)); s.assertEqual(list(N.instagram[0]["assets"][0]), ["image"])
+    def test_the_real_titles_and_kinds(s):
+        import re; P = json.load(open(os.path.dirname(HERE) + "/posts/posts.json")); T_ = [p["youtube"]["title"] for p in P]; s.assertEqual(len(set(T_)), len(T_)); s.assertFalse([t for t in T_ if len(t) > 100 or "<" in t or ">" in t])
+        r = [p for p in P if "NTPC" in p["youtube"]["title"]]; s.assertEqual([p["day"] for p in r], [8, 9, 12, 13, 14, 16, 17]); s.assertFalse([p["id"] for p in r if p["slot"] != "quiz" or p["questions"][0]["file"] == "english" or re.search(r"\bJan|2027|exam", p["youtube"]["title"])])
+        s.assertEqual({p["instagram_as"] for p in P if p["slot"] == "quiz" and p["day"] >= 8}, {"reel"}); s.assertEqual({p["instagram_as"] for p in P if p["slot"] in ("answers", "answer")}, {"carousel"})
     def test_key_test_posts_nothing(s): s.assertEqual(s.run_("keys"), 0); s.assertEqual(s.n(), (0, 0, 0)); s.assertEqual(s.run_("check"), 0); s.assertEqual(s.n(), (0, 0, 0)); s.assertFalse([c for c in N.calls if c[0] != "GET" and c[1] not in ("/token", "/buf", "/buf-up/uploads")])
     def test_wrong_channel_id(s): s.edit("config.json", lambda c: c.update(youtube_channel_id="UCother")); s.run_("run"); s.assertEqual(s.n(), (1, 1, 0)); s.edit("config.json", lambda c: c.update(youtube_channel_id="UCx")); s.run_("run"); s.assertEqual(s.n(), (1, 1, 1))
     def test_key_that_may_not_upload(s): N.mode["yt_scope"] = "https://www.googleapis.com/auth/youtube.readonly"; s.assertEqual(s.run_("keys"), 1); s.assertIn("may not upload", s.text)
