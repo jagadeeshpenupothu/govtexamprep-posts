@@ -343,7 +343,8 @@
  "day07-answers": {
   "telegram": {
    "at": "2026-12-31T07:30:00.000389+00:00",
-   "status": "sending",
+   "post": "37",
+   "status": "done",
    "tries": 1
   }
  },
