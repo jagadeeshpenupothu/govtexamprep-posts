@@ -343,7 +343,8 @@
  "day07-quiz": {
   "instagram": {
    "at": "2026-12-31T02:30:04.202884+00:00",
-   "status": "sending",
+   "post": "https://www.instagram.com/p/DhmKHlGmzlB/",
+   "status": "done",
    "tries": 1
   },
   "telegram": {
