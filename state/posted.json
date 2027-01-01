@@ -443,7 +443,8 @@
  "day08-tricky": {
   "telegram": {
    "at": "2027-01-01T14:30:00.000343+00:00",
-   "status": "sending",
+   "post": "50",
+   "status": "done",
    "tries": 1
   }
  }
