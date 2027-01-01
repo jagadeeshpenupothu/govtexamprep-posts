@@ -403,7 +403,8 @@
  "day08-answers": {
   "instagram": {
    "at": "2027-01-01T07:30:05.482526+00:00",
-   "status": "sending",
+   "post": "https://www.instagram.com/p/DhpRTBLjv-W/",
+   "status": "done",
    "tries": 1
   },
   "telegram": {
