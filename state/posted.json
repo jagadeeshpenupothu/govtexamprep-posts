@@ -443,7 +443,8 @@
  "day08-tricky": {
   "instagram": {
    "at": "2027-01-01T14:30:04.797557+00:00",
-   "status": "sending",
+   "post": "https://www.instagram.com/reel/DhqBVkCsQf6/",
+   "status": "done",
    "tries": 1
   },
   "telegram": {
