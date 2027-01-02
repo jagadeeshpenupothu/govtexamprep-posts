@@ -523,7 +523,8 @@
  "live-2027-01-03": {
   "instagram": {
    "at": "2027-01-02T15:30:04.962424+00:00",
-   "status": "sending",
+   "post": "https://www.instagram.com/reel/Dhss-ukymgr/",
+   "status": "done",
    "tries": 1
   },
   "telegram": {
