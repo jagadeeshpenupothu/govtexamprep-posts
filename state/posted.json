@@ -463,7 +463,8 @@
  "day09-quiz": {
   "telegram": {
    "at": "2027-01-02T02:30:00.000382+00:00",
-   "status": "sending",
+   "post": "51",
+   "status": "done",
    "tries": 1
   }
  }
