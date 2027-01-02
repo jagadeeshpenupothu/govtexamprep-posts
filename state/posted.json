@@ -503,7 +503,8 @@
  "day09-tricky": {
   "telegram": {
    "at": "2027-01-02T14:30:00.000382+00:00",
-   "status": "sending",
+   "post": "57",
+   "status": "done",
    "tries": 1
   }
  }
