@@ -503,7 +503,8 @@
  "day09-tricky": {
   "instagram": {
    "at": "2027-01-02T14:30:05.024696+00:00",
-   "status": "sending",
+   "post": "https://www.instagram.com/reel/DhsmGfcKtfX/",
+   "status": "done",
    "tries": 1
   },
   "telegram": {
